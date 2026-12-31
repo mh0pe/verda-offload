@@ -134,3 +134,11 @@ def sample_layers(volume, points, normals, depths, *, origin=(0, 0, 0), limit=No
         depths.ctypes.data, len(points), len(depths), *origin, *limit, out.ctypes.data
     )
     return out
+
+
+cells = cell_keys
+
+
+def nearest(queries, points, keys_sorted=None, idx_sorted=None, reach=5.5):
+    """Compatibility alias matching cut-and-rejoin native_neighbors.nearest."""
+    return nearest_neighbors(queries, points, keys_sorted, idx_sorted, reach=reach)

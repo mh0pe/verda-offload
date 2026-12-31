@@ -1,11 +1,12 @@
-# Verda Offload for Vesuvius
+# Vesuvius Accelerators
 
 *Part of my [Vesuvius Challenge work log](https://github.com/mh0pe/vesuvius-worklog).*
 
-Portable tools extracted from the Verda work for the Vesuvius Challenge. They cover CPU geometry, concurrent segment reads, memory planning, tile screening, and local sheet following around the tracing and drawing pipelines.
+Shared core package (`vesuvius_core`) and portable tools extracted from the Verda work (formerly `mh0pe/verda-offload`) for the Vesuvius Challenge. They cover CPU geometry, concurrent segment reads, memory planning, tile screening, TPS/LZMA-MT/fast-search kernels, and local sheet following around the tracing and drawing pipelines.
 
 | Tool | What it does |
 |---|---|
+| [Shared core package](vesuvius_core/) | Installable `vesuvius_core` package (`pip install -e .`): `scans`, `surfaces`, `fleet`, `tps`, `lzma_mt`, `fast_search`, and `prefetch`, plus shared C99 header [`native/vesuvius_spatial_core.h`](native/vesuvius_spatial_core.h). |
 | [Native CPU operations](native/kernels.py) | Follow parent links and turn offsets (`roots`), query spatial hash neighbors (`cell_keys`, `nearest_neighbors`), and sample CT slices along a sheet's normals with the original FP64 interpolation kernel (`sample_layers`, with optional `allow_partial_boundary`). Sets `OMP_WAIT_POLICY=PASSIVE` by default. |
 | [Concurrent segment reads](native/segments.py) | Read byte ranges with a bounded descriptor cache. In-flight readers keep their descriptors when another thread evicts a file. |
 | [Memory budgeting](verda_fleet/README.md) | Estimate RAM and VRAM without loading PyTorch. A Linux guard coordinates co-scheduled workers through a shared reservation ledger. |
