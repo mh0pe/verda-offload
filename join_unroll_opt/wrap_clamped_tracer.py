@@ -881,9 +881,7 @@ def evaluate_against_reference(
     box_mm: Optional[Sequence[float]] = None,
     dip: Optional[np.ndarray] = None,
 ) -> Dict[str, Any]:
-    """Compute unmodified upstream ``freshcut.py`` registration metrics.
-
-    Metrics match ``/tmp/r1r5_meta/cuts/freshcut.py`` line 33:
+    """Compute registration metrics matching the legacy single-threshold local cutter:
     ``cm2_in_box``, ``over_old_sheet``, ``within_4``, ``within_8``,
     ``other_layer``, ``med_dd``, ``p90_dd``, ``along_layers``, ``angle_to_old``.
     """

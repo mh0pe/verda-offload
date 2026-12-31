@@ -1,0 +1,9 @@
+scroll_and_join,method,starts,passed,pass_rate_pct,med_w8,med_dd_vox,notes
+PHerc0343 j111,wc_corr,34,29,85.3,0.997,0.363,"Wrap-clamped correlation follower"
+PHerc0343 j111,held_v1,34,8,23.5,0.645,5.63,"Prior held v1 baseline"
+PHerc0343 j111,FIFO,34,0,0.0,,,"Simple FIFO baseline"
+PHerc1451 j14,wc_corr,,,,0.877,0.655,"Wrap-clamped correlation follower"
+PHerc1451 j14,freshcut,,,,0.344,12.06,"Fresh-cut baseline"
+PHerc1451 j13,wc_corr,,,,0.818,0.729,"Wrap-clamped correlation follower"
+PHerc1451 j13,freshcut,,,,0.527,6.44,"Fresh-cut baseline"
+PHercMAN5,wc_corr,,,,0.976,3.003,"Wrap-clamped correlation follower"

@@ -1,0 +1,13 @@
+category,benchmark,status,primary_metric,comparison_metric,parity_or_misses,notes
+kernel,exact3_coherent_cuda_vs_cpu,adopted,0.2304 ms kernel / 5.866 ms pinned e2e,50.048 ms CPU join_native.c,diff=0,"B200 CUDA exact3 vs CPU FP64 join_native.c; 217.2x kernel / 8.53x e2e speedup"
+kernel,exact3_random_cuda_vs_cpu,adopted,0.4931 ms kernel / 5.850 ms pinned e2e,94.825 ms CPU join_native.c,diff=0,"B200 CUDA exact3 vs CPU FP64 join_native.c; 192.3x kernel / 16.21x e2e speedup"
+kernel,neighbor_lookup_pherc0332,adopted,byte-identical,,>1.4M queries,"cell_keys/nearest_neighbors parity vs original Numba reference"
+rejected,tex3D_float,rejected,0.1072 ms,,697023 uint8 diffs coh / 615158 rnd,"Rejected due to non-exact FP32/hardware interpolation"
+rejected,FP8_readers,rejected,4.5-12.7x slower,,maxD=34,"Rejected on both speed and numerical drift"
+rejected,TensorRT_10_16,rejected,3.8-8.3x slower,,,"Personal recollection; no retained JSON artifact"
+rejected,OptiX_cold_BVH,rejected,309 ms,,vs 0.41 ms CPU,"Cold BVH build dwarfs lookup time"
+hw_decode,B200_Deflate_HW_DE,rejected,221.10 GB/s device (30.46 GB/s e2e),,,"Host/PCIe overhead limits end-to-end gain"
+hw_decode,B200_LZ4_HW_DE,rejected,406.35 GB/s device (30.27 GB/s e2e),0.039 ms raw 2 MiB copy,"0.087 ms + 0.93 ms CPU repack/decode","Raw copy beats repack+decode for small tiles"
+tile_screen,direct20_148_sheets,experimental,2396 tile-depths skipped (1.06 s plan),6.55 s baseline (6.17x faster),0 / 49406710 V5 px >=0.35 missed,"148 public sheets / 257912 tile-depths; no whole-tile halo; SCREENED-NEGATIVE is unknown"
+tile_screen,aggressive_148_sheets,rejected,1300 tile-depths skipped,,594 / 49406710 V5 px >=0.35 missed,"Depth-scoped V3 gate missed 594 pixels on 148 replay sheets"
+tile_screen,safe_balanced_289_sheets,calibration,0 missed,,0 / 97577622 V5 px >=0.35 missed,"289-sheet calibration cohort"
