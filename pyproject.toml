@@ -13,5 +13,8 @@ dependencies = ["numpy"]
 tif = ["tifffile"]
 test = ["pytest", "tifffile"]
 
+[project.urls]
+Repository = "https://github.com/mh0pe/vesuvius-accelerators"
+
 [tool.setuptools.packages.find]
 include = ["vesuvius_core*", "verda_fleet*", "native*", "join_unroll_opt*"]
