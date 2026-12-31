@@ -17,7 +17,8 @@ In the Vesuvius Challenge pipeline, 3D X-ray micro-CT scans are stored as chunke
 
 | Tool | What it does |
 |---|---|
-| [Shared core package](vesuvius_core/) | Installable `vesuvius_core` package (`pip install -e .`): `scans`, `surfaces`, `fleet`, `tps`, `lzma_mt`, `fast_search`, and `prefetch`, plus shared C99 header [`native/vesuvius_spatial_core.h`](native/vesuvius_spatial_core.h). |
+| [Shared core package](vesuvius_core/) | Installable `vesuvius_core` package (`pip install -e .`): `scans`, `surfaces`, `fields`, `fleet`, `tps`, `lzma_mt`, `fast_search`, and `prefetch`, plus shared C99 header [`native/vesuvius_spatial_core.h`](native/vesuvius_spatial_core.h). |
+| [3D field & edge operators](vesuvius_core/fields/README.md) | Pure-NumPy/SciPy layered-field operators (`vesuvius_core.fields`): Goldstein branch-cut phase unwrapping, plane-wave destruction slope estimation, polar and band-aligned 3-D resampling, C3 eigenstructure coherence, orientation-scanned fault likelihood/throw, and fused IEEE-64 sub-voxel parabolic valley-edge refinement. |
 | [Native CPU operations](native/kernels.py) | Follow parent links and turn offsets (`roots`), query 8-voxel spatial-hash neighbors (`cell_keys`, `nearest_neighbors`), and sample CT slices along surface normals with the FP64 trilinear kernel (`sample_layers`, with optional `allow_partial_boundary`). Sets `OMP_WAIT_POLICY=PASSIVE` by default. |
 | [Concurrent segment reads](native/segments.py) | Read byte ranges with a bounded POSIX descriptor cache (`SegmentReader`) and atomic temp-file writes (`atomic_write_bytes`). In-flight readers keep their descriptors when another thread evicts a file. |
 | [Memory budgeting](verda_fleet/README.md) | Estimate GPU VRAM and host RAM without loading PyTorch (`verda_fleet/ram_budget.py`). On Linux GPU nodes, `BudgetGuard` coordinates co-scheduled workers through an `flock` reservation ledger. |
@@ -33,6 +34,7 @@ The neighbor kernels are integrated in [Cut and Rejoin](https://github.com/mh0pe
 - [Installation & Quick Start](#installation--quick-start)
   - [Example 1: Native CPU geometry and FP64 layer sampling](#example-1-native-cpu-geometry-and-fp64-layer-sampling)
   - [Example 2: Shared core package and Stage-2 tile screening](#example-2-shared-core-package-and-stage-2-tile-screening)
+  - [Example 3: 3D field operators and fused valley-edge refinement](#example-3-3d-field-operators-and-fused-valley-edge-refinement)
 - [Docker](#docker)
 - [GPU Simulation with PantheonSim](#gpu-simulation-with-pantheonsim)
 - [Recorded benchmarks](#recorded-benchmarks)
@@ -137,7 +139,7 @@ Expected output:
 ```text
 1 1 9
 safe halo active: 4 skipped: 5
-vesuvius_core modules: fast_search,fleet,lzma_mt,prefetch,scans,surfaces,tps
+vesuvius_core modules: fast_search,fields,fleet,lzma_mt,prefetch,scans,surfaces,tps
 ```
 
 See [`verda_fleet/README.md`](verda_fleet/README.md) for offline `ram_budget.py` CLI usage and [`join_unroll_opt/README.md`](join_unroll_opt/README.md) for `sample_oriented_slab` + `trace_wrap_clamped` examples.
@@ -157,6 +159,41 @@ In addition to CPU unit tests and Docker verification, GitHub Actions CI (`.gith
 
 - **Unmocked B200 telemetry & admission:** Verifies `nvidia-smi` reports `B200`, runs `python3 verda_fleet/ram_budget.py --live`, and acquires/releases a live `BudgetGuard` reservation against simulated B200 VRAM counters.
 - **CUDA spatial-core parity:** Compiles (`nvcc -cudart shared -arch=compute_80 -I.`) and runs a device kernel including [`native/vesuvius_spatial_core.h`](native/vesuvius_spatial_core.h) (`py_floordiv8`, `make_cell_key`, `lower_bound_i64`, and 27-cell spatial lookup), checking byte-exact GPU vs CPU output parity.
+
+### Example 3: 3D field operators and fused valley-edge refinement
+
+Unwrap 2-D interferometric phase with Goldstein branch cuts, estimate plane-wave destruction local slopes and C3 eigenstructure coherence, and refine sub-voxel N-D intensity-valley crossing edges via `vesuvius_core.fields` (full API reference in [`vesuvius_core/fields/README.md`](vesuvius_core/fields/README.md)):
+
+```python
+import numpy as np
+from vesuvius_core import fields
+
+r = np.linspace(0.0, 4.0 * np.pi, 16)[:, None]
+c = np.linspace(0.0, 2.0 * np.pi, 16)[None, :]
+wrapped = fields.wrap(r + 0.5 * c)
+turns = fields.winding_index(fields.unwrap_branch_cut(wrapped))
+
+rr = np.arange(32, dtype=np.float64)[:, None]
+tt = np.arange(64, dtype=np.float64)[None, :]
+gather = np.sin(2.0 * np.pi * (rr / 16.0 - (2.0 * tt) / 64.0))
+sigma = fields.slope_field(gather, radius_smooth=2.0, angle_smooth=2.0, n_iter=8)
+flat_c3 = fields.coherence_maps(np.sin(2.0 * np.pi * rr / 8.0) * np.ones((1, 32)))["ratio"]
+
+x = np.arange(6, dtype=np.float64)
+has_cross, offset, depth = fields.parabolic_valley_refinement_fused((x - 2.25) ** 2, (6,))
+
+print("turns span:", int(turns.max() - turns.min()), "residues:", int(np.abs(fields.residue_charges(wrapped)).sum()))
+print("median slope:", round(float(np.median(sigma[8:-8])), 1), "uniform C3:", round(float(flat_c3.mean()), 2))
+print("valley edges:", np.flatnonzero(has_cross).tolist(), "offset:", round(float(offset[2]), 2))
+```
+
+Expected output:
+
+```text
+turns span: 3 residues: 0
+median slope: 0.5 uniform C3: 1.0
+valley edges: [2] offset: 0.25
+```
 
 ## Recorded benchmarks
 
