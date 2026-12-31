@@ -69,6 +69,9 @@ jobs:
           print(f"Verified assets/coverage.svg ({badge_pct:.1f}%) against measured {measured_pct:.2f}%")
           PY
 
+      - name: Enforce vesuvius_core.fields test coverage
+        run: python -m pytest --cov=vesuvius_core.fields --cov-fail-under=95 tests/test_fields.py
+
       - name: Smoke-test offline RAM estimator and chart builder
         run: |
           python verda_fleet/ram_budget.py

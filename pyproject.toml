@@ -12,10 +12,14 @@ dependencies = ["numpy", "scipy"]
 [project.optional-dependencies]
 tif = ["tifffile"]
 charts = ["Pillow"]
-test = ["pytest", "tifffile", "Pillow"]
+test = ["pytest", "pytest-cov", "tifffile", "Pillow"]
 
 [project.urls]
 Repository = "https://github.com/mh0pe/vesuvius-accelerators"
 
 [tool.setuptools.packages.find]
 include = ["vesuvius_core*", "verda_fleet*", "native*", "join_unroll_opt*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+addopts = ["-p", "scipy.ndimage"]
