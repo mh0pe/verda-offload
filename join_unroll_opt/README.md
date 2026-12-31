@@ -18,6 +18,21 @@ valid = trace["M"]
 print(valid.sum(), np.median(trace["H"][valid]))
 ```
 
+## Real-scroll evaluations
+
+Recorded results are stored in [`../results/wrap_clamped_tracer.csv`](../results/wrap_clamped_tracer.csv) and plotted in [`../results/tracer-and-screen.png`](../results/tracer-and-screen.png).
+
+| Scroll / Join | Method | Pass rate | Median `w8` | Median `dd` (vox) |
+|---|---|---:|---:|---:|
+| `PHerc0343 j111` (34 starts) | `wc_corr` | 29/34 (85.3%) | 0.997 | 0.363 |
+| `PHerc0343 j111` (34 starts) | `held_v1` | 8/34 (23.5%) | 0.645 | 5.63 |
+| `PHerc0343 j111` (34 starts) | `FIFO` | 0/34 (0.0%) | — | — |
+| `PHerc1451 j14` | `wc_corr` | — | 0.877 | 0.655 |
+| `PHerc1451 j14` | `freshcut` | — | 0.344 | 12.06 |
+| `PHerc1451 j13` | `wc_corr` | — | 0.818 | 0.729 |
+| `PHerc1451 j13` | `freshcut` | — | 0.527 | 6.44 |
+| `PHercMAN5` | `wc_corr` | — | 0.976 | 3.003 |
+
 Keep the mask alongside the heights. An invalid cell indicates a gap. Check the seed, local depth scale and spacing before using a trace downstream. A brighter adjacent turn, a tear or a poor prior can still lead to errors.
 
-Run `python3 -m pytest -q tests/test_wrap_clamped_tracer.py` with pytest installed. The synthetic tests include a torn sheet with a brighter neighboring turn. They check how the tracer handles the gap and compare against a simple first-in, first-out baseline. They establish behavior on these fixtures only. They do not measure ink recovery or performance on a new scroll.
+Run `python3 -m pytest -q tests/test_wrap_clamped_tracer.py` with pytest installed. The synthetic tests include a torn sheet with a brighter neighboring turn and compare against a simple first-in, first-out baseline.

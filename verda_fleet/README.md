@@ -1,8 +1,10 @@
-# Estimate memory before drawing ink maps
+# Memory budgeting and tile screening
+
+## Estimate memory before drawing ink maps
 
 `ram_budget.py` estimates peak GPU memory and host RAM for a windowed V3/V5 ink-mapping job. Its four profiles vary batch size, concurrent streams and read-ahead. The program estimates memory for the profile you select. It does not run an ink reader.
 
-## Run the estimator
+### Run the estimator
 
 Use Python 3.10 or later on Linux. From the repository root, run the following commands.
 
@@ -17,13 +19,21 @@ python3 verda_fleet/ram_budget.py --job job.json --profile tiny --pool-gb 6
 
 The CLI uses the standard library. It needs neither PyTorch nor a CUDA device for predictions. The optional `inspect_r1r5_tar` Python helper uses NumPy with local sheet archives. Use `--live` separately to query local counters via `nvidia-smi` and Linux `/proc`.
 
-Give the largest window height and width in pixels, total window count, total sheet grid points and enabled readers. The model assumes both readers by default. Specify whether the PyTorch allocator uses expandable segments. Otherwise the code reads `PYTORCH_CUDA_ALLOC_CONF`. The block pool argument uses decimal GB. Outputs `pred_vram_gib` and `pred_host_gib` use GiB.
+### B200 profiles (`PHercMANB`, 3,075 windows, 4,224 × 4,224, 94.6M grid pts)
 
-## What the numbers mean
+Effective B200 VRAM cap is `163.06 GiB` (`179.06 GiB` minus `16 GiB` reserve). Full table in [`../results/ram_profiles.csv`](../results/ram_profiles.csv) and [`../results/ram-profiles.png`](../results/ram-profiles.png).
 
-The reference calculation uses 3,075 windows up to 4,224 × 4,224 pixels, 94,610,335 grid points, the `solo_full` profile and a 24 GB block pool. It predicts 98.025 GiB on the GPU and 40.483 GiB on the host. The recorded B200 peaks were 96.680 and 39.780 GiB. The same job supplied the calibration and the check. Before relying on these estimates elsewhere, compare them with measured peaks for your own jobs.
+| Profile | Mode | `exp_seg` | Pool (GB) | `scan_mem` | Pred VRAM (GiB) | Actual VRAM (GiB) | Pred Host (GiB) | Actual Host (GiB) | Max workers |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `solo_full` | cal | false | 24 | 0 | 98.025 | 96.680 (+1.39%) | 40.483 | 39.780 (+1.77%) | 1 |
+| `solo_full` | prod | true | 16 | 4 | 87.052 | — | 44.469 | — | 1 |
+| `cosched_high` | prod | true | 12 | 4 | 62.935 | — | 32.485 | — | 2 |
+| `cosched_tight` | prod | true | 12 | 4 | 57.134 | — | 32.485 | — | 2 |
+| `tiny` | prod | true | 12 | 4 | 52.142 | — | 26.493 | — | 3 |
 
-## Coordinate workers on one machine
+The same `solo_full` calibration job supplied the fit and the check. Before relying on these estimates elsewhere, compare them with measured peaks for your own jobs.
+
+### Coordinate workers on one machine
 
 `BudgetGuard` is an optional advisory reservation mechanism. It checks the profiles in descending order and returns the first one that fits. Pass the returned settings to your runner. The guard never launches a process.
 
@@ -40,6 +50,17 @@ finally:
     guard.release()
 ```
 
-Use one worker process per job, one GPU reported by `nvidia-smi`, and the same user and state directory for all participating workers. The lock and reservation ledger live in the user's runtime directory or local cache. Workers need a common view of process IDs and a filesystem supporting `flock`. The guard reserves an extra 16 GiB on the GPU and 24 GiB on the host by default. Allow for jobs outside this mechanism, container limits and model uncertainty. These estimates cannot prevent every out-of-memory failure.
+Use one worker process per job, one GPU reported by `nvidia-smi`, and the same user and state directory for all participating workers. The lock and reservation ledger live in the user's runtime directory or local cache. Workers need a common view of process IDs and a filesystem supporting `flock`. The guard reserves an extra 16 GiB on the GPU and 24 GiB on the host by default.
 
-For the CPU tests, install pytest and run `python3 -m pytest -q tests/test_ram_budget.py`. The tests cover calibration arithmetic, live-counter simulations and ledger behavior. They do not run a GPU workload.
+## Stage-2 tile screening (`tile_screen.py`)
+
+`tile_screen.py` plans coarse-to-fine off-depth Reader V5 tile skips from Stage-1 full-coverage maps (Reader V3 across all five depths plus Reader V5 at depth 0):
+
+- Uses exact quarter-resolution output-footprint overlap for halo dilation so edge-aligned terminal tiles never omit a contributing neighbor.
+- Includes `direct20` (`thr=0.20`, `halo_tiles=0`, computed via disjoint-strip prefix sums): on 148 public replay sheets (`257,912` tile-depths, `49,406,710` V5 pixels `≥ 0.35`), it skipped `2,396` tile-depths, missed `0` pixels, and planned in `1.06 s` (`6.17×` faster than `6.55 s`).
+- By contrast, `aggressive` (depth-scoped V3 gate) skipped `1,300` tile-depths and missed `594` pixels on the same replay cohort.
+- On 289 calibration sheets, `safe` and `balanced` missed `0 / 97,577,622` V5 pixels `≥ 0.35`.
+
+Skipped coordinates are marked **SCREENED-NEGATIVE** (unknown, never dense-evaluated negative evidence).
+
+For the CPU tests, install pytest and run `python3 -m pytest -q tests/test_ram_budget.py tests/test_tile_screen.py`.

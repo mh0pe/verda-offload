@@ -1,0 +1,6 @@
+profile,mode,expandable_segments,pool_gb,scan_mem_gb,pred_vram_gib,actual_vram_gib,vram_err_pct,pred_host_gib,actual_host_gib,host_err_pct,max_workers_b200,effective_vram_cap_gib,notes
+solo_full,calibration,false,24,0,98.025,96.680,+1.39,40.483,39.780,+1.77,1,163.06,"PHercMANB 3075 windows 4224x4224 94610335 grid pts only=(5,3) twins=True; B200 179.06 GiB minus 16 GiB reserve"
+solo_full,production,true,16,4,87.052,,,44.469,,,1,163.06,"Predicted with expandable_segments=True pool=16 GB scan_mem=4 GB"
+cosched_high,production,true,12,4,62.935,,,32.485,,,2,163.06,"Predicted co-scheduled profile; 2 workers = 125.87 GiB VRAM"
+cosched_tight,production,true,12,4,57.134,,,32.485,,,2,163.06,"Predicted tight co-scheduled profile; 2 workers = 114.27 GiB VRAM"
+tiny,production,true,12,4,52.142,,,26.493,,,3,163.06,"Predicted smallest profile; 3 workers = 156.43 GiB VRAM"

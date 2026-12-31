@@ -1,0 +1,6 @@
+scroll,cache_hits,cache_misses,hit_rate_pct,corrupt_bytes,notes
+PHerc1203,1686041,1,99.9999,0,"Verda FIN-03 NFS4 shared-CT cache; 293.90 MB/s 4-NIC prefetch write; 2121.65 MB/s NFS4 read vs 148 MB/s live S3"
+PHerc1545,1334169,1,99.9999,0,"Verda FIN-03 NFS4 shared-CT cache"
+PHercMANB,1275853,7,99.9995,0,"Verda FIN-03 NFS4 shared-CT cache"
+PHerc1451,905892,1,99.9999,0,"Verda FIN-03 NFS4 shared-CT cache"
+PHerc0332,176123,1,99.9994,0,"Verda FIN-03 NFS4 shared-CT cache"
