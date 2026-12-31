@@ -9,7 +9,7 @@ Portable tools extracted from the Verda work for the Vesuvius Challenge. They co
 | [Memory budgeting](verda_fleet/README.md) | Estimate RAM and VRAM without loading PyTorch. A Linux guard can coordinate jobs through a shared reservation ledger. |
 | [Local sheet follower](join_unroll_opt/README.md) | Follow one layer near a seed in a volume sampled along surface normals. |
 
-The neighbor kernels are integrated in the [Cut and Rejoin release branch](https://github.com/mh0pe/cut-and-rejoin/tree/native-neighbor-lookup). The CUDA readers, packed-volume cutter and grouped depth scheduling belong to [Fast Ink Maps](https://github.com/mh0pe/fast-ink-maps).
+The neighbor kernels are integrated in the [Cut and Rejoin](https://github.com/mh0pe/cut-and-rejoin#optional-native-neighbor-lookup). The CUDA readers, packed-volume cutter and grouped depth scheduling belong to [Fast Ink Maps](https://github.com/mh0pe/fast-ink-maps).
 
 ## Build and test
 

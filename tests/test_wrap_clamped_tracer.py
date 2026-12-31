@@ -1,4 +1,4 @@
-"""CPU unit tests for experiments/verda_offload/join_unroll_opt/wrap_clamped_tracer.py."""
+"""CPU unit tests for the local sheet follower."""
 from __future__ import annotations
 
 import math
