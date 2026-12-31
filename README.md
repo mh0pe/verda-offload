@@ -1,5 +1,7 @@
 # Verda Offload for Vesuvius
 
+*Part of my [Vesuvius Challenge work log](https://github.com/mh0pe/vesuvius-worklog).*
+
 Portable tools extracted from the Verda work for the Vesuvius Challenge. They cover CPU geometry, concurrent segment reads, memory planning, tile screening, and local sheet following around the tracing and drawing pipelines.
 
 | Tool | What it does |
