@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vesuvius-core"
+version = "0.1.0"
+description = "Shared scan I/O, surface tifxyz helpers, native spatial kernels, TPS, LZMA-MT, prefetch, and RAM budgeting utilities for Vesuvius Challenge pipelines."
+requires-python = ">=3.10"
+dependencies = ["numpy"]
+
+[project.optional-dependencies]
+tif = ["tifffile"]
+test = ["pytest", "tifffile"]
+
+[tool.setuptools.packages.find]
+include = ["vesuvius_core*", "verda_fleet*", "native*", "join_unroll_opt*"]
