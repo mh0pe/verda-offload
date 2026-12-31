@@ -2,43 +2,161 @@
 
 *Part of my [Vesuvius Challenge work log](https://github.com/mh0pe/vesuvius-worklog).*
 
-Shared core package (`vesuvius_core`) and portable tools extracted from the Verda work (formerly `mh0pe/verda-offload`) for the Vesuvius Challenge. They cover CPU geometry, concurrent segment reads, memory planning, tile screening, TPS/LZMA-MT/fast-search kernels, and local sheet following around the tracing and drawing pipelines.
+[![CI](https://github.com/mh0pe/vesuvius-accelerators/actions/workflows/ci.yml/badge.svg)](https://github.com/mh0pe/vesuvius-accelerators/actions/workflows/ci.yml)
+[![Coverage](assets/coverage.svg)](https://github.com/mh0pe/vesuvius-accelerators/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
+
+Portable CPU kernels, concurrent scan I/O helpers, and fleet memory/tile planners for virtual unwrapping of carbonized Herculaneum papyrus scrolls—extracted into an installable Python + C99 package (`vesuvius_core`, formerly `mh0pe/verda-offload`) that runs and tests offline without a GPU.
+
+In the Vesuvius Challenge pipeline, 3D X-ray micro-CT scans are stored as chunked **`OME-Zarr`** arrays (or `vc-delta3d`-packed **`.vcd3d.zarr`** Zarr v3 shards), segmented papyrus sheets are stored as **`tifxyz`** GeoTIFF 3D coordinate meshes, and coarse-to-fine neural ink detectors (**`Reader V3`** and **`Reader V5`**) score ink across multiple offsets along each sheet's surface normal. This repository provides:
+
+- **Exact `FP64` trilinear sampling** (double-precision 8-corner 3D voxel interpolation matching GPU reference cuts with zero byte drift) and 8-voxel spatial-hash neighbor lookup in C99/OpenMP.
+- **`Stage-2` tile screening** to skip off-depth `Reader V5` 384×384 tiles where full-coverage Stage-1 (`Reader V3` across five depths plus center-depth `Reader V5`) finds no candidate signal.
+- **Batch `TPS`** (thin-plate spline non-rigid surface solver), **`LZMA-MT`** (multi-threaded XZ stream compression via `liblzma`), thread-safe POSIX segment caching, offline GPU/host RAM budgeting, oriented raw-scan slab extraction, and a wrap-clamped local sheet follower.
 
 | Tool | What it does |
 |---|---|
 | [Shared core package](vesuvius_core/) | Installable `vesuvius_core` package (`pip install -e .`): `scans`, `surfaces`, `fleet`, `tps`, `lzma_mt`, `fast_search`, and `prefetch`, plus shared C99 header [`native/vesuvius_spatial_core.h`](native/vesuvius_spatial_core.h). |
-| [Native CPU operations](native/kernels.py) | Follow parent links and turn offsets (`roots`), query spatial hash neighbors (`cell_keys`, `nearest_neighbors`), and sample CT slices along a sheet's normals with the original FP64 interpolation kernel (`sample_layers`, with optional `allow_partial_boundary`). Sets `OMP_WAIT_POLICY=PASSIVE` by default. |
-| [Concurrent segment reads](native/segments.py) | Read byte ranges with a bounded descriptor cache. In-flight readers keep their descriptors when another thread evicts a file. |
-| [Memory budgeting](verda_fleet/README.md) | Estimate RAM and VRAM without loading PyTorch. A Linux guard coordinates co-scheduled workers through a shared reservation ledger. |
-| [Stage-2 tile screening](verda_fleet/tile_screen.py) | Plan coarse-to-fine off-depth Reader V5 skips with exact edge-aligned overlap halos and the experimental `direct20` prefix-sum preset. |
-| [Local sheet follower](join_unroll_opt/README.md) | Follow one layer near a seed in a volume sampled along surface normals (`wrap_clamped_tracer.py`). |
+| [Native CPU operations](native/kernels.py) | Follow parent links and turn offsets (`roots`), query 8-voxel spatial-hash neighbors (`cell_keys`, `nearest_neighbors`), and sample CT slices along surface normals with the FP64 trilinear kernel (`sample_layers`, with optional `allow_partial_boundary`). Sets `OMP_WAIT_POLICY=PASSIVE` by default. |
+| [Concurrent segment reads](native/segments.py) | Read byte ranges with a bounded POSIX descriptor cache (`SegmentReader`) and atomic temp-file writes (`atomic_write_bytes`). In-flight readers keep their descriptors when another thread evicts a file. |
+| [Memory budgeting](verda_fleet/README.md) | Estimate GPU VRAM and host RAM without loading PyTorch (`verda_fleet/ram_budget.py`). On Linux GPU nodes, `BudgetGuard` coordinates co-scheduled workers through an `flock` reservation ledger. |
+| [Stage-2 tile screening](verda_fleet/tile_screen.py) | Plan coarse-to-fine off-depth `Reader V5` skips with exact quarter-resolution edge-aligned overlap halos and the experimental `direct20` prefix-sum preset. |
+| [Oriented slab extractor](join_unroll_opt/slab_extract.py) | Extract oriented trilinear `(H, W, D)` slabs from in-memory volumes (`ArrayBoxReader`), `vesuvius_core.scans.Scan` (`ScanBoxReader`), or coalesced Zarr v3 `.vcd3d.zarr` byte spans (`CoalescedVcd3dBoxReader`), plus dip/structure-tensor layer metrics and radial wrapping-film masking. |
+| [Local sheet follower](join_unroll_opt/README.md) | Follow a single papyrus wrap near a tear in a normal-sampled slab while clamping jumps onto brighter adjacent turns (`wrap_clamped_tracer.py`). |
 
-The neighbor kernels are integrated in [Cut and Rejoin](https://github.com/mh0pe/cut-and-rejoin#optional-native-neighbor-lookup). The CUDA readers, packed-volume cutter and grouped depth scheduling belong to [Fast Ink Maps](https://github.com/mh0pe/fast-ink-maps).
+The neighbor kernels are integrated in [Cut and Rejoin](https://github.com/mh0pe/cut-and-rejoin#optional-native-neighbor-lookup). The Blackwell CUDA readers, packed-volume cutter, and grouped depth scheduling live in [Fast Ink Maps](https://github.com/mh0pe/fast-ink-maps).
 
-## Build and test
+## Table of Contents
 
-Use Python 3.10 or newer, a C compiler and OpenMP. To build without OpenMP, use `make OPENMP=`. The admission guard uses Linux process and memory counters. The tests run without a GPU or scroll downloads.
+- [Prerequisites](#prerequisites)
+- [Installation & Quick Start](#installation--quick-start)
+  - [Example 1: Native CPU geometry and FP64 layer sampling](#example-1-native-cpu-geometry-and-fp64-layer-sampling)
+  - [Example 2: Shared core package and Stage-2 tile screening](#example-2-shared-core-package-and-stage-2-tile-screening)
+- [Docker](#docker)
+- [GPU Simulation with PantheonSim](#gpu-simulation-with-pantheonsim)
+- [Recorded benchmarks](#recorded-benchmarks)
+  - [Kernel parity and rejected alternatives](#kernel-parity-and-rejected-alternatives)
+  - [Verda FIN-03 shared-CT cache](#verda-fin-03-shared-ct-cache)
+  - [Stage-2 tile screening (`verda_fleet/tile_screen.py`)](#stage-2-tile-screening-verda_fleettile_screenpy)
+- [Limitations & When Not to Use](#limitations--when-not-to-use)
+- [Contributing & Support](#contributing--support)
+- [License](#license)
 
-```sh
-python3 -m pip install -r requirements-test.txt
-make
-OMP_NUM_THREADS=2 make test
+## Prerequisites
+
+- **Python `>= 3.10`** with `numpy` and `scipy` (installed automatically by `pip install -e .`; install `.[test,charts]` for `pytest`, `tifffile`, and `Pillow`).
+- **C99 compiler** (`gcc` or `clang`) to build `native/libjoin_native.so`, `native/libtps_v3.so`, and `native/libfast_search.so`.
+- **Optional OpenMP** (`-fopenmp` is enabled by default; build single-threaded with `make OPENMP=`).
+- **Optional `liblzma-dev`** headers and library (auto-detected by `Makefile` to build `native/liblzma_mt.so` for `vesuvius_core.lzma_mt`).
+- **Linux `/proc` (and `nvidia-smi` for GPU VRAM)** only if using live `BudgetGuard` admission or `ram_budget.py --live`. All offline estimators, C kernels, and tests run without a GPU or scroll downloads.
+
+## Installation & Quick Start
+
+Clone the repository, install the editable package, compile the native C99 shared libraries, and run the offline test suite:
+
+```bash
+git clone https://github.com/mh0pe/vesuvius-accelerators.git && cd vesuvius-accelerators
+pip install -e .
+pip install -e ".[test,charts]"
+make && OMP_NUM_THREADS=2 make test
+```
+
+To regenerate the benchmark summary figures in `results/` from the committed CSV records:
+
+```bash
 python3 results/charts.py
 ```
+
+### Example 1: Native CPU geometry and FP64 layer sampling
+
+Resolve sheet parent chains (`roots`), pack non-negative `(z, y, x)` points into fixed 8-voxel spatial-hash cells (`cell_keys`), query nearest neighbors within a Euclidean radius (`nearest_neighbors`), and sample CT layers along surface normals (`sample_layers`):
 
 ```python
 import numpy as np
 from native.kernels import cell_keys, nearest_neighbors, roots, sample_layers
 
 sheet, turns = roots([0, 0, 1], [0, 3, -1])
-keys = cell_keys(np.array([[1.2, 2.3, 3.4]], dtype=np.float32), cell=4.0)
+pts = np.array([[1.2, 2.3, 3.4], [9.0, 2.0, 3.0]], dtype=np.float32)
+keys = cell_keys(pts)
+queries = np.array([[1.5, 2.0, 3.0], [20.0, 20.0, 20.0]], dtype=np.float32)
+nn = nearest_neighbors(queries, pts, reach=5.5)
+
 ct = np.full((8, 8, 8), 128, dtype=np.uint8)
-layers = sample_layers(ct, [[3, 3, 3]], [[1, 0, 0]], [-1, 0, 1])
-# Edge-cropped tiles can fall back cleanly when allow_partial_boundary=True
-edge = sample_layers(ct, [[0, 0, 0]], [[1, 0, 0]], [-1, 0, 1], allow_partial_boundary=True)
+layers = sample_layers(ct, [[3.0, 3.0, 3.0]], [[1.0, 0.0, 0.0]], [-1.0, 0.0, 1.0])
+# Samples in [shape-1, shape) zero out by default; allow_partial_boundary=True enables zero-padded corner fallback
+edge_default = sample_layers(ct, [[6.5, 3.0, 3.0]], [[1.0, 0.0, 0.0]], [-1.0, 0.0, 1.0])
+edge_partial = sample_layers(
+    ct, [[6.5, 3.0, 3.0]], [[1.0, 0.0, 0.0]], [-1.0, 0.0, 1.0], allow_partial_boundary=True
+)
+
+print("roots:", sheet.tolist(), turns.tolist())
+print("cell_keys:", keys.tolist())
+print("nearest_neighbors:", nn.tolist())
+print("interior layers:", layers[:, 0].tolist())
+print("upper-edge default vs partial:", edge_default[:, 0].tolist(), edge_partial[:, 0].tolist())
 ```
 
-Sampling coordinates are local to the input tile in z, y, x order. Include enough voxels around the query to interpolate all eight corners. At tile boundaries, the default kernel uses the original missing-corner behavior; pass `allow_partial_boundary=True` to opt into partial-boundary fallback or set the full scan bounds when sampling cropped tiles.
+Expected output:
+
+```text
+roots: [0, 0, 0] [0, 3, 2]
+cell_keys: [0, 1099511627776]
+nearest_neighbors: [0, -1]
+interior layers: [128, 128, 128]
+upper-edge default vs partial: [128, 128, 0] [128, 128, 64]
+```
+
+Sampling coordinates are local to the input tile in `(z, y, x)` order. Include enough voxels around interior queries to interpolate all eight corners. At upper tile boundaries, the default kernel zeroes out samples missing an in-bounds corner; pass `allow_partial_boundary=True` to opt into partial-boundary corner fallback or supply explicit global `origin` and `limit` bounds.
+
+### Example 2: Shared core package and Stage-2 tile screening
+
+Inspect the consolidated `vesuvius_core` namespace and plan off-depth `Reader V5` tile skips on a `768 × 768` sheet window (`192 × 192` quarter-resolution Stage-1 maps covered by `3 × 3 = 9` overlapping `384 × 384` stride-192 tiles):
+
+```python
+import numpy as np
+import vesuvius_core
+from verda_fleet.tile_screen import DEFAULT_DEPTHS, plan_tiles
+
+hq, wq = 192, 192  # quarter-resolution maps for a 768 x 768 full-res window
+mask = np.ones((hq, wq), dtype=bool)
+v3_maps = {d: np.zeros((hq, wq), dtype=np.float32) for d in DEFAULT_DEPTHS}
+v5_d0 = np.zeros((hq, wq), dtype=np.float32)
+v3_maps[0][20, 20] = 0.45  # single Stage-1 candidate hit in the top-left tile
+
+direct = plan_tiles(v3_maps, v5_d0, mask, target_depth=-4, preset="direct20")
+safe = plan_tiles(v3_maps, v5_d0, mask, target_depth=-4, preset="safe")
+
+print(direct["core_active_tiles"], direct["active_tiles"], direct["total_tiles"])
+print("safe halo active:", safe["active_tiles"], "skipped:", safe["skipped_nonempty_tiles"])
+print("vesuvius_core modules:", ",".join(vesuvius_core.__all__))
+```
+
+Expected output:
+
+```text
+1 1 9
+safe halo active: 4 skipped: 5
+vesuvius_core modules: fast_search,fleet,lzma_mt,prefetch,scans,surfaces,tps
+```
+
+See [`verda_fleet/README.md`](verda_fleet/README.md) for offline `ram_budget.py` CLI usage and [`join_unroll_opt/README.md`](join_unroll_opt/README.md) for `sample_oriented_slab` + `trace_wrap_clamped` examples.
+
+## Docker
+
+Build and run the self-contained C99 + Python test container (`Dockerfile`) without installing local compilers or `liblzma-dev`:
+
+```bash
+docker build -t vesuvius-accelerators:ci .
+docker run --rm vesuvius-accelerators:ci pytest -q
+```
+
+## GPU Simulation with PantheonSim
+
+In addition to CPU unit tests and Docker verification, GitHub Actions CI (`.github/workflows/ci.yml`) runs a `pantheonsim-gpu` job on [`pantheongpu/pantheonsim`](https://github.com/pantheongpu/pantheonsim) simulating an **NVIDIA B200** GPU on standard Ubuntu 24.04 runners:
+
+- **Unmocked B200 telemetry & admission:** Verifies `nvidia-smi` reports `B200`, runs `python3 verda_fleet/ram_budget.py --live`, and acquires/releases a live `BudgetGuard` reservation against simulated B200 VRAM counters.
+- **CUDA spatial-core parity:** Compiles (`nvcc -cudart shared -arch=compute_80 -I.`) and runs a device kernel including [`native/vesuvius_spatial_core.h`](native/vesuvius_spatial_core.h) (`py_floordiv8`, `make_cell_key`, `lower_bound_i64`, and 27-cell spatial lookup), checking byte-exact GPU vs CPU output parity.
 
 ## Recorded benchmarks
 
@@ -81,6 +199,23 @@ Evaluated across 148 public replay sheets (`257,912` tile-depths, `49,406,710` R
 - `aggressive` (depth-scoped V3 gate): skips `1,300` tile-depths, misses `594` V5 pixels `≥ 0.35`.
 - On the 289-sheet calibration cohort, `safe` and `balanced` missed `0 / 97,577,622` V5 pixels `≥ 0.35`.
 
-Skipped coordinates are **SCREENED-NEGATIVE** (unknown, never dense-evaluated negative evidence).
+Skipped coordinates are **SCREENED-NEGATIVE** (unknown, never dense-evaluated negative evidence). Additional memory profile and wrap-clamped follower tables live in [`results/ram_profiles.csv`](results/ram_profiles.csv), [`results/wrap_clamped_tracer.csv`](results/wrap_clamped_tracer.csv), and [`PROVENANCE.md`](PROVENANCE.md).
 
-The segment reader covers local files through POSIX calls and has synthetic concurrency tests. NFS and S3 integration require separate validation. See [provenance](PROVENANCE.md) for the production and verification record. MIT licensed.
+## Limitations & When Not to Use
+
+- **When not to use this for GPU ink inference or high-throughput volume cutting:** Blackwell GPU readers (`exact3`), packed-volume cutting, and grouped depth scheduling live in [`mh0pe/fast-ink-maps`](https://github.com/mh0pe/fast-ink-maps). Use this repository for CPU geometry/reference sampling, shared scan/surface I/O, offline RAM planning, and Stage-2 skip planning.
+- **When not to use [`native/segments.py`](native/segments.py) on unvalidated network mounts:** The descriptor cache covers POSIX local file descriptors (`os.open` / `os.pread`) with synthetic concurrency tests. Shared NFS4 and S3 cache deployments need separate filesystem and lock validation in the target environment.
+- **When not to use skipped tiles as negative labels or evidence:** Coordinates skipped by [`verda_fleet/tile_screen.py`](verda_fleet/tile_screen.py) are **`SCREENED-NEGATIVE`** (unmeasured off-depth `Reader V5` state), never dense negative evidence, and geometric overlap on calibration scrolls does not guarantee model recall on new scrolls.
+- **When not to use B200 memory fits unmodified on other hardware:** [`verda_fleet/ram_budget.py`](verda_fleet/ram_budget.py) constants were calibrated on NVIDIA B200 `PHercMANB` `solo_full` jobs, and `BudgetGuard` live admission requires Linux `/proc`, `flock`, and a single GPU reported by `nvidia-smi`.
+
+## Contributing & Support
+
+Issues and pull requests are welcome for bug fixes, portability improvements, and synthetic regression tests. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full developer workflow (`>= 95%` coverage gate, Docker build, and PantheonSim GPU checks):
+
+- **Synthetic fixtures only:** Keep all tests and bug reproductions self-contained with synthetic NumPy arrays or temporary byte files.
+- **Protect scroll data and licenses:** Never include unpublished readings, `PHerc. Paris 4` or `PHerc. 1447` coordinates, model checkpoint weights, private credentials/endpoints, or raw `CC BY-NC 4.0` scan slices/images in issues, commits, or pull requests.
+- **Pre-submit check:** Run `make && OMP_NUM_THREADS=2 make test` and verify any documentation examples against actual CLI/Python output.
+
+## License
+
+MIT licensed. See [`LICENSE`](LICENSE) for full terms and [`PROVENANCE.md`](PROVENANCE.md) for the production and verification record.

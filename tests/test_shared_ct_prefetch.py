@@ -166,6 +166,11 @@ class TestSharedCTFiles(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(list(self.root.iterdir()), [])
 
+    def test_vesuvius_core_exports_prefetch(self):
+        import vesuvius_core
+
+        assert hasattr(vesuvius_core, "prefetch") and "prefetch" in vesuvius_core.__all__
+
 
 if __name__ == "__main__":
     unittest.main()

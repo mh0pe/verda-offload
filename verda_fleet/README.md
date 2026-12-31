@@ -11,10 +11,105 @@ Use Python 3.10 or later on Linux. From the repository root, run the following c
 ```bash
 # Repeat the reference calculation offline.
 python3 verda_fleet/ram_budget.py
+```
 
-# Try your own geometry and a smaller profile.
+Expected output:
+
+```json
+{
+  "profile": {
+    "name": "solo_full",
+    "nb5": 16,
+    "nb3": 32,
+    "ns": 2,
+    "b10_ahead": 4,
+    "md_ahead": 8,
+    "gb_pool": 24.0
+  },
+  "gb_pool": 24.0,
+  "vram": {
+    "v_base": 3.0,
+    "v_pool": 22.352,
+    "v_graphs": 21.888,
+    "v_warmup": 10.944,
+    "v_win": 1.695,
+    "n_live_wins": 9.0,
+    "v_save_y": 1.595,
+    "v_md": 1.87,
+    "frag": 1.375,
+    "v_default_pool": 32.852,
+    "v_twins": 7.45,
+    "v_sheets": 4.934,
+    "raw_total_gib": 92.476,
+    "safety_factor": 1.06,
+    "total_gib": 98.025
+  },
+  "host": {
+    "r_base": 10.5,
+    "r_pinned": 22.4,
+    "r_shm": 0.0,
+    "r_sheets": 4.934,
+    "r_flatboi": 0.0,
+    "raw_total_gib": 37.834,
+    "safety_factor": 1.07,
+    "total_gib": 40.483
+  },
+  "pred_vram_gib": 98.025,
+  "pred_host_gib": 40.483
+}
+```
+
+Try your own geometry and a smaller profile:
+
+```bash
 printf '%s\n' '{"job_kind":"r1_r5","max_h":2048,"max_w":2048,"n_windows":40,"total_grid_pts":5000000,"only":[5,3],"expandable_segments":false}' > job.json
 python3 verda_fleet/ram_budget.py --job job.json --profile tiny --pool-gb 6
+```
+
+Expected output:
+
+```json
+{
+  "profile": {
+    "name": "tiny",
+    "nb5": 4,
+    "nb3": 8,
+    "ns": 1,
+    "b10_ahead": 2,
+    "md_ahead": 2,
+    "gb_pool": 6.0
+  },
+  "gb_pool": 6.0,
+  "vram": {
+    "v_base": 3.0,
+    "v_pool": 5.588,
+    "v_graphs": 2.736,
+    "v_warmup": 2.736,
+    "v_win": 0.398,
+    "n_live_wins": 7.0,
+    "v_save_y": 0.375,
+    "v_md": 0.449,
+    "frag": 1.255,
+    "v_default_pool": 6.313,
+    "v_twins": 0.312,
+    "v_sheets": 0.261,
+    "raw_total_gib": 18.21,
+    "safety_factor": 1.06,
+    "total_gib": 19.302
+  },
+  "host": {
+    "r_base": 10.5,
+    "r_pinned": 1.316,
+    "r_shm": 0.0,
+    "r_sheets": 0.261,
+    "r_flatboi": 0.0,
+    "raw_total_gib": 12.077,
+    "safety_factor": 1.07,
+    "total_gib": 12.923
+  },
+  "pred_vram_gib": 19.302,
+  "pred_host_gib": 12.923
+}
 ```
 
 The CLI uses the standard library. It needs neither PyTorch nor a CUDA device for predictions. The optional `inspect_r1r5_tar` Python helper uses NumPy with local sheet archives. Use `--live` separately to query local counters via `nvidia-smi` and Linux `/proc`.

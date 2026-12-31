@@ -1,0 +1,393 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-coverage:
+    name: Build, Test, Coverage & Docs Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends liblzma-dev fonts-dejavu-core
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies and package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-test.txt Pillow tifffile pytest-cov
+          pip install -e .
+
+      - name: Build native C99 libraries
+        run: make
+
+      - name: Run pytest with >=95% coverage gate
+        run: |
+          OMP_NUM_THREADS=2 python -m pytest \
+            --cov \
+            --cov-config=.coveragerc \
+            --cov-report=term-missing \
+            --cov-report=json:/tmp/cov.json \
+            --cov-fail-under=95
+
+      - name: Verify coverage SVG badge matches measured coverage
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import re
+
+          svg_path = Path("assets/coverage.svg")
+          assert svg_path.is_file(), "assets/coverage.svg is missing"
+          svg_text = svg_path.read_text(encoding="utf-8")
+          matches = re.findall(r"(\d+\.\d+)%", svg_text)
+          assert matches, f"No percentage found in {svg_path}"
+          badge_pct = float(matches[0])
+          measured_pct = float(json.loads(Path("/tmp/cov.json").read_text(encoding="utf-8"))["totals"]["percent_covered"])
+          assert badge_pct >= 95.0, f"Badge coverage {badge_pct:.1f}% < 95.0%"
+          assert abs(badge_pct - measured_pct) <= 1.0, (
+              f"Badge coverage {badge_pct:.1f}% drifted >1.0 pp from measured {measured_pct:.2f}%"
+          )
+          print(f"Verified assets/coverage.svg ({badge_pct:.1f}%) against measured {measured_pct:.2f}%")
+          PY
+
+      - name: Smoke-test offline RAM estimator and chart builder
+        run: |
+          python verda_fleet/ram_budget.py
+          python results/charts.py
+          git checkout -- results/*.png
+
+      - name: Validate Markdown links, TOC anchors, code fences, and runnable README examples
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+
+          root = Path(".").resolve()
+          md_files = sorted(
+              p
+              for p in root.rglob("*.md")
+              if not any(part.startswith(".") or part in ("build", "dist") for part in p.relative_to(root).parts)
+          )
+          assert md_files, "No Markdown files found"
+
+          def github_slug(heading_text: str) -> str:
+              text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", heading_text.strip())
+              text = re.sub(r"(?<!\w)_+|_+(?!\w)|[*~`]", "", text)
+              text = text.lower()
+              text = re.sub(r"[^\w\- ]", "", text, flags=re.ASCII)
+              return text.replace(" ", "-")
+
+          readme = root / "README.md"
+          readme_lines = readme.read_text(encoding="utf-8").splitlines()
+          assert readme_lines[0] == "# Vesuvius Accelerators", f"Unexpected line 1: {readme_lines[0]!r}"
+          expected_line3 = "*Part of my [Vesuvius Challenge work log](https://github.com/mh0pe/vesuvius-worklog).*"
+          assert len(readme_lines) >= 3 and readme_lines[2] == expected_line3, (
+              f"Line 3 worklog crosslink mismatch: {readme_lines[2] if len(readme_lines) >= 3 else None!r}"
+          )
+
+          link_re = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+
+          for md in md_files:
+              lines = md.read_text(encoding="utf-8").splitlines()
+              in_fence = False
+              fence_start = 0
+              headings = set()
+              counts = {}
+              blocks = []
+              cur_lang = None
+              cur_buf = []
+
+              for idx, line in enumerate(lines, 1):
+                  stripped = line.strip()
+                  if stripped.startswith("```"):
+                      if not in_fence:
+                          lang = stripped[3:].strip()
+                          assert lang, f"{md.relative_to(root)}:{idx}: untagged opening code fence"
+                          in_fence = True
+                          fence_start = idx
+                          cur_lang = lang
+                          cur_buf = []
+                      else:
+                          assert stripped == "```", (
+                              f"{md.relative_to(root)}:{idx}: unexpected trailing text on closing fence: {stripped!r}"
+                          )
+                          in_fence = False
+                          blocks.append((cur_lang, "\n".join(cur_buf)))
+                          cur_lang = None
+                          cur_buf = []
+                      continue
+
+                  if in_fence:
+                      cur_buf.append(line)
+                      continue
+
+                  m = re.match(r"^(#{1,6})\s+(.+?)\s*$", line)
+                  if m:
+                      base = github_slug(m.group(2))
+                      n = counts.get(base, 0)
+                      counts[base] = n + 1
+                      slug = base if n == 0 else f"{base}-{n}"
+                      headings.add(slug)
+
+              assert not in_fence, f"{md.relative_to(root)}:{fence_start}: unclosed code fence"
+
+              in_fence = False
+              for idx, line in enumerate(lines, 1):
+                  if line.strip().startswith("```"):
+                      in_fence = not in_fence
+                      continue
+                  if in_fence:
+                      continue
+                  clean_line = re.sub(r"`[^`]*`", "", line)
+                  for raw_target in link_re.findall(clean_line):
+                      if raw_target.startswith(("http://", "https://", "mailto:")):
+                          continue
+                      if raw_target.startswith("#"):
+                          anchor = raw_target[1:]
+                          assert anchor in headings, (
+                              f"{md.relative_to(root)}:{idx}: broken anchor #{anchor} (known: {sorted(headings)})"
+                          )
+                          continue
+                      path_part, _, frag = raw_target.partition("#")
+                      target_path = (md.parent / path_part).resolve()
+                      assert target_path.exists(), (
+                          f"{md.relative_to(root)}:{idx}: broken relative link {raw_target!r} -> {target_path}"
+                      )
+
+              for i in range(len(blocks) - 1):
+                  lang, code = blocks[i]
+                  next_lang, expected_out = blocks[i + 1]
+                  if lang == "python" and next_lang == "text":
+                      proc = subprocess.run(
+                          [sys.executable, "-c", code],
+                          cwd=root,
+                          capture_output=True,
+                          text=True,
+                          check=True,
+                      )
+                      actual = proc.stdout.strip()
+                      exp = expected_out.strip()
+                      assert actual == exp, (
+                          f"{md.relative_to(root)} example output mismatch:\n--- actual ---\n{actual}\n--- expected ---\n{exp}"
+                      )
+
+          print(f"Validated {len(md_files)} Markdown files, all TOC anchors, code fences, and runnable Python examples.")
+          PY
+
+  docker:
+    name: Docker Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build Docker image and run pytest
+        run: |
+          docker build -t vesuvius-accelerators:ci .
+          docker run --rm vesuvius-accelerators:ci pytest -q
+
+  pantheonsim-gpu:
+    name: Simulated NVIDIA B200 Verification (PantheonSim)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Start PantheonSim simulated NVIDIA B200
+        uses: pantheongpu/pantheonsim@4a6a9e506e3beceee2a76166680a41e812589184 # v0.2.3
+        with:
+          gpu: nvidia/b200
+          count: "1"
+          cuda-toolkit: "apt"
+
+      - name: Verify nvidia-smi reports simulated B200
+        run: |
+          nvidia-smi
+          nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | tee /tmp/b200_smi.txt
+          grep -i "B200" /tmp/b200_smi.txt
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -e .
+
+      - name: Run live unmocked ram_budget.py and BudgetGuard against simulated B200
+        run: |
+          python3 verda_fleet/ram_budget.py --live
+          python3 - <<'PY'
+          from verda_fleet.ram_budget import BudgetGuard, probe_live
+
+          live = probe_live()
+          print("Live PantheonSim counters:", live)
+          assert live["gpu_total_gib"] > 100.0, f"Expected B200 VRAM > 100 GiB, got {live}"
+          assert live["host_total_gib"] > 0.0
+
+          # Standard GitHub Actions ubuntu-24.04 runners have ~16 GiB host RAM; keep full
+          # 16 GiB B200 VRAM reserve active while sizing host_reserve_gib to the CI VM.
+          host_reserve = min(0.0, live["host_avail_gib"] - 16.0)
+          guard = BudgetGuard(
+              "pantheonsim-ci",
+              lock_path="/tmp/pantheonsim_budget.lock",
+              ledger_path="/tmp/pantheonsim_reservations.json",
+          )
+          try:
+              profile, estimate = guard.acquire(
+                  {"job_kind": "r1_r5", "max_h": 2048, "max_w": 2048, "n_windows": 40, "total_grid_pts": 5_000_000},
+                  vram_reserve_gib=16.0,
+                  host_reserve_gib=host_reserve,
+                  timeout_s=30.0,
+              )
+              print("Admitted profile on simulated B200:", profile["name"], estimate["pred_vram_gib"], "GiB")
+              assert estimate["pred_vram_gib"] > 0.0
+          finally:
+              guard.release()
+          PY
+
+      - name: Compile and run vesuvius_spatial_core.h CUDA parity test on simulated B200
+        run: |
+          cat <<'CU' > /tmp/test_spatial_b200.cu
+          #include <cuda_runtime.h>
+          #include <stdint.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+
+          #define inline __host__ __device__ inline
+          #include "native/vesuvius_spatial_core.h"
+          #undef inline
+
+          __global__ void keys_and_nearest_kernel(
+              const float *pts,
+              int64_t n_pts,
+              const int64_t *k_sorted,
+              const int64_t *i_sorted,
+              const float *queries,
+              int64_t n_q,
+              double reach,
+              int64_t *out_keys,
+              int64_t *out_nn
+          ) {
+              if (threadIdx.x == 0 && blockIdx.x == 0) {
+                  VESUVIUS_KEYS_CPU_F32_BODY(pts, n_pts, out_keys)
+                  VESUVIUS_NEAREST_HASH_F32_BODY(queries, n_q, pts, k_sorted, i_sorted, n_pts, reach, out_nn)
+              }
+          }
+
+          static void check_cuda(cudaError_t err, const char *what) {
+              if (err != cudaSuccess) {
+                  fprintf(stderr, "CUDA error at %s: %s\n", what, cudaGetErrorString(err));
+                  exit(1);
+              }
+          }
+
+          int main(void) {
+              const int64_t n_pts = 4;
+              const int64_t n_q = 3;
+              const float h_pts[12] = {
+                  1.0f, 2.0f, 3.0f,
+                  9.0f, 2.0f, 3.0f,
+                  17.5f, 18.0f, 19.0f,
+                  2.0f, 2.5f, 3.5f
+              };
+              const float h_q[9] = {
+                  1.8f, 2.4f, 3.4f,
+                  17.0f, 18.2f, 19.1f,
+                  60.0f, 60.0f, 60.0f
+              };
+
+              int64_t cpu_keys[4];
+              VESUVIUS_KEYS_CPU_F32_BODY(h_pts, n_pts, cpu_keys)
+
+              /* Simple insertion sort for 4 keys on host */
+              int64_t k_sorted[4], i_sorted[4];
+              for (int64_t i = 0; i < n_pts; ++i) {
+                  k_sorted[i] = cpu_keys[i];
+                  i_sorted[i] = i;
+              }
+              for (int64_t i = 1; i < n_pts; ++i) {
+                  int64_t kv = k_sorted[i], iv = i_sorted[i], j = i - 1;
+                  while (j >= 0 && k_sorted[j] > kv) {
+                      k_sorted[j + 1] = k_sorted[j];
+                      i_sorted[j + 1] = i_sorted[j];
+                      --j;
+                  }
+                  k_sorted[j + 1] = kv;
+                  i_sorted[j + 1] = iv;
+              }
+
+              int64_t cpu_nn[3];
+              VESUVIUS_NEAREST_HASH_F32_BODY(h_q, n_q, h_pts, k_sorted, i_sorted, n_pts, 5.5, cpu_nn)
+
+              float *d_pts = NULL, *d_q = NULL;
+              int64_t *d_ks = NULL, *d_is = NULL, *d_keys = NULL, *d_nn = NULL;
+              check_cuda(cudaMalloc((void **)&d_pts, sizeof(h_pts)), "malloc pts");
+              check_cuda(cudaMalloc((void **)&d_q, sizeof(h_q)), "malloc q");
+              check_cuda(cudaMalloc((void **)&d_ks, sizeof(k_sorted)), "malloc ks");
+              check_cuda(cudaMalloc((void **)&d_is, sizeof(i_sorted)), "malloc is");
+              check_cuda(cudaMalloc((void **)&d_keys, sizeof(cpu_keys)), "malloc keys");
+              check_cuda(cudaMalloc((void **)&d_nn, sizeof(cpu_nn)), "malloc nn");
+
+              check_cuda(cudaMemcpy(d_pts, h_pts, sizeof(h_pts), cudaMemcpyHostToDevice), "H2D pts");
+              check_cuda(cudaMemcpy(d_q, h_q, sizeof(h_q), cudaMemcpyHostToDevice), "H2D q");
+              check_cuda(cudaMemcpy(d_ks, k_sorted, sizeof(k_sorted), cudaMemcpyHostToDevice), "H2D ks");
+              check_cuda(cudaMemcpy(d_is, i_sorted, sizeof(i_sorted), cudaMemcpyHostToDevice), "H2D is");
+
+              keys_and_nearest_kernel<<<1, 1>>>(d_pts, n_pts, d_ks, d_is, d_q, n_q, 5.5, d_keys, d_nn);
+              check_cuda(cudaGetLastError(), "kernel launch");
+              check_cuda(cudaDeviceSynchronize(), "kernel sync");
+
+              int64_t gpu_keys[4] = {0}, gpu_nn[3] = {0};
+              check_cuda(cudaMemcpy(gpu_keys, d_keys, sizeof(gpu_keys), cudaMemcpyDeviceToHost), "D2H keys");
+              check_cuda(cudaMemcpy(gpu_nn, d_nn, sizeof(gpu_nn), cudaMemcpyDeviceToHost), "D2H nn");
+
+              for (int i = 0; i < 4; ++i) {
+                  if (gpu_keys[i] != cpu_keys[i]) {
+                      fprintf(stderr, "Key mismatch at %d: gpu=%lld cpu=%lld\n", i, (long long)gpu_keys[i], (long long)cpu_keys[i]);
+                      return 1;
+                  }
+              }
+              for (int i = 0; i < 3; ++i) {
+                  if (gpu_nn[i] != cpu_nn[i]) {
+                      fprintf(stderr, "NN mismatch at %d: gpu=%lld cpu=%lld\n", i, (long long)gpu_nn[i], (long long)cpu_nn[i]);
+                      return 1;
+                  }
+              }
+              if (gpu_nn[0] != 3 || gpu_nn[1] != 2 || gpu_nn[2] != -1) {
+                  fprintf(stderr, "Unexpected NN indices: %lld %lld %lld\n",
+                          (long long)gpu_nn[0], (long long)gpu_nn[1], (long long)gpu_nn[2]);
+                  return 1;
+              }
+              printf("Simulated B200 CUDA vesuvius_spatial_core.h parity OK: nn=[%lld, %lld, %lld]\n",
+                     (long long)gpu_nn[0], (long long)gpu_nn[1], (long long)gpu_nn[2]);
+              cudaFree(d_pts); cudaFree(d_q); cudaFree(d_ks); cudaFree(d_is); cudaFree(d_keys); cudaFree(d_nn);
+              return 0;
+          }
+          CU
+          nvcc -cudart shared -arch=compute_80 -I. /tmp/test_spatial_b200.cu -o /tmp/test_spatial_b200
+          /tmp/test_spatial_b200
