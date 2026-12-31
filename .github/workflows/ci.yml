@@ -1,0 +1,171 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-docs:
+    name: Build, Test, and Docs Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends liblzma-dev fonts-dejavu-core
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies and package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-test.txt Pillow tifffile
+          pip install -e .
+
+      - name: Build native C99 libraries
+        run: make
+
+      - name: Run pytest suite
+        run: OMP_NUM_THREADS=2 python -m pytest -q
+
+      - name: Smoke-test offline RAM estimator and chart builder
+        run: |
+          python verda_fleet/ram_budget.py
+          python results/charts.py
+          git checkout -- results/*.png
+
+      - name: Validate Markdown links, TOC anchors, code fences, and runnable README examples
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+
+          root = Path(".").resolve()
+          md_files = sorted(
+              p
+              for p in root.rglob("*.md")
+              if not any(part.startswith(".") or part in ("build", "dist") for part in p.relative_to(root).parts)
+          )
+          assert md_files, "No Markdown files found"
+
+          def github_slug(heading_text: str) -> str:
+              text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", heading_text.strip())
+              text = re.sub(r"(?<!\w)_+|_+(?!\w)|[*~`]", "", text)
+              text = text.lower()
+              text = re.sub(r"[^\w\- ]", "", text, flags=re.ASCII)
+              return text.replace(" ", "-")
+
+          readme = root / "README.md"
+          readme_lines = readme.read_text(encoding="utf-8").splitlines()
+          assert readme_lines[0] == "# Vesuvius Accelerators", f"Unexpected line 1: {readme_lines[0]!r}"
+          expected_line3 = "*Part of my [Vesuvius Challenge work log](https://github.com/mh0pe/vesuvius-worklog).*"
+          assert len(readme_lines) >= 3 and readme_lines[2] == expected_line3, (
+              f"Line 3 worklog crosslink mismatch: {readme_lines[2] if len(readme_lines) >= 3 else None!r}"
+          )
+
+          link_re = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+
+          for md in md_files:
+              lines = md.read_text(encoding="utf-8").splitlines()
+              in_fence = False
+              fence_start = 0
+              headings = set()
+              counts = {}
+              blocks = []
+              cur_lang = None
+              cur_buf = []
+
+              for idx, line in enumerate(lines, 1):
+                  stripped = line.strip()
+                  if stripped.startswith("```"):
+                      if not in_fence:
+                          lang = stripped[3:].strip()
+                          assert lang, f"{md.relative_to(root)}:{idx}: untagged opening code fence"
+                          in_fence = True
+                          fence_start = idx
+                          cur_lang = lang
+                          cur_buf = []
+                      else:
+                          assert stripped == "```", (
+                              f"{md.relative_to(root)}:{idx}: unexpected trailing text on closing fence: {stripped!r}"
+                          )
+                          in_fence = False
+                          blocks.append((cur_lang, "\n".join(cur_buf)))
+                          cur_lang = None
+                          cur_buf = []
+                      continue
+
+                  if in_fence:
+                      cur_buf.append(line)
+                      continue
+
+                  m = re.match(r"^(#{1,6})\s+(.+?)\s*$", line)
+                  if m:
+                      base = github_slug(m.group(2))
+                      n = counts.get(base, 0)
+                      counts[base] = n + 1
+                      slug = base if n == 0 else f"{base}-{n}"
+                      headings.add(slug)
+
+              assert not in_fence, f"{md.relative_to(root)}:{fence_start}: unclosed code fence"
+
+              # Validate links outside code fences
+              in_fence = False
+              for idx, line in enumerate(lines, 1):
+                  if line.strip().startswith("```"):
+                      in_fence = not in_fence
+                      continue
+                  if in_fence:
+                      continue
+                  clean_line = re.sub(r"`[^`]*`", "", line)
+                  for raw_target in link_re.findall(clean_line):
+                      if raw_target.startswith(("http://", "https://", "mailto:")):
+                          continue
+                      if raw_target.startswith("#"):
+                          anchor = raw_target[1:]
+                          assert anchor in headings, (
+                              f"{md.relative_to(root)}:{idx}: broken anchor #{anchor} (known: {sorted(headings)})"
+                          )
+                          continue
+                      path_part, _, frag = raw_target.partition("#")
+                      target_path = (md.parent / path_part).resolve()
+                      assert target_path.exists(), (
+                          f"{md.relative_to(root)}:{idx}: broken relative link {raw_target!r} -> {target_path}"
+                      )
+
+              # Execute runnable python examples that are immediately followed by a text expected-output block
+              for i in range(len(blocks) - 1):
+                  lang, code = blocks[i]
+                  next_lang, expected_out = blocks[i + 1]
+                  if lang == "python" and next_lang == "text":
+                      proc = subprocess.run(
+                          [sys.executable, "-c", code],
+                          cwd=root,
+                          capture_output=True,
+                          text=True,
+                          check=True,
+                      )
+                      actual = proc.stdout.strip()
+                      exp = expected_out.strip()
+                      assert actual == exp, (
+                          f"{md.relative_to(root)} example output mismatch:\n--- actual ---\n{actual}\n--- expected ---\n{exp}"
+                      )
+
+          print(f"Validated {len(md_files)} Markdown files, all TOC anchors, code fences, and runnable Python examples.")
+          PY

@@ -7,11 +7,12 @@ name = "vesuvius-core"
 version = "0.1.0"
 description = "Shared scan I/O, surface tifxyz helpers, native spatial kernels, TPS, LZMA-MT, prefetch, and RAM budgeting utilities for Vesuvius Challenge pipelines."
 requires-python = ">=3.10"
-dependencies = ["numpy"]
+dependencies = ["numpy", "scipy"]
 
 [project.optional-dependencies]
 tif = ["tifffile"]
-test = ["pytest", "tifffile"]
+charts = ["Pillow"]
+test = ["pytest", "tifffile", "Pillow"]
 
 [project.urls]
 Repository = "https://github.com/mh0pe/vesuvius-accelerators"

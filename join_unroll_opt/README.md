@@ -11,11 +11,17 @@ import numpy as np
 from join_unroll_opt.wrap_clamped_tracer import trace_wrap_clamped
 
 depth = np.arange(-24., 25.)
-peaks = 15 + 120 * np.exp(-0.5 * depth**2) + 150 * np.exp(-0.5 * (depth-12)**2)
+peaks = 15 + 120 * np.exp(-0.5 * depth**2) + 150 * np.exp(-0.5 * (depth - 12)**2)
 slab = np.broadcast_to(peaks, (32, 32, len(depth)))
 trace = trace_wrap_clamped(slab, depth, seed_yx=(16, 16), seed_h_vox=0., w_sep_vox=12.)
 valid = trace["M"]
-print(valid.sum(), np.median(trace["H"][valid]))
+print(int(valid.sum()), round(float(np.median(trace["H"][valid])), 4) + 0.0)
+```
+
+Expected output:
+
+```text
+1024 0.0
 ```
 
 ## Real-scroll evaluations
