@@ -3,6 +3,7 @@
 *Part of my [Vesuvius Challenge work log](https://github.com/mh0pe/vesuvius-worklog).*
 
 [![CI](https://github.com/mh0pe/vesuvius-accelerators/actions/workflows/ci.yml/badge.svg)](https://github.com/mh0pe/vesuvius-accelerators/actions/workflows/ci.yml)
+[![Coverage](assets/coverage.svg)](https://github.com/mh0pe/vesuvius-accelerators/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
 
@@ -12,7 +13,7 @@ In the Vesuvius Challenge pipeline, 3D X-ray micro-CT scans are stored as chunke
 
 - **Exact `FP64` trilinear sampling** (double-precision 8-corner 3D voxel interpolation matching GPU reference cuts with zero byte drift) and 8-voxel spatial-hash neighbor lookup in C99/OpenMP.
 - **`Stage-2` tile screening** to skip off-depth `Reader V5` 384×384 tiles where full-coverage Stage-1 (`Reader V3` across five depths plus center-depth `Reader V5`) finds no candidate signal.
-- **Batch `TPS`** (thin-plate spline non-rigid surface solver), **`LZMA-MT`** (multi-threaded XZ stream compression via `liblzma`), thread-safe POSIX segment caching, offline GPU/host RAM budgeting, and a wrap-clamped local sheet follower.
+- **Batch `TPS`** (thin-plate spline non-rigid surface solver), **`LZMA-MT`** (multi-threaded XZ stream compression via `liblzma`), thread-safe POSIX segment caching, offline GPU/host RAM budgeting, oriented raw-scan slab extraction, and a wrap-clamped local sheet follower.
 
 | Tool | What it does |
 |---|---|
@@ -21,6 +22,7 @@ In the Vesuvius Challenge pipeline, 3D X-ray micro-CT scans are stored as chunke
 | [Concurrent segment reads](native/segments.py) | Read byte ranges with a bounded POSIX descriptor cache (`SegmentReader`) and atomic temp-file writes (`atomic_write_bytes`). In-flight readers keep their descriptors when another thread evicts a file. |
 | [Memory budgeting](verda_fleet/README.md) | Estimate GPU VRAM and host RAM without loading PyTorch (`verda_fleet/ram_budget.py`). On Linux GPU nodes, `BudgetGuard` coordinates co-scheduled workers through an `flock` reservation ledger. |
 | [Stage-2 tile screening](verda_fleet/tile_screen.py) | Plan coarse-to-fine off-depth `Reader V5` skips with exact quarter-resolution edge-aligned overlap halos and the experimental `direct20` prefix-sum preset. |
+| [Oriented slab extractor](join_unroll_opt/slab_extract.py) | Extract oriented trilinear `(H, W, D)` slabs from in-memory volumes (`ArrayBoxReader`), `vesuvius_core.scans.Scan` (`ScanBoxReader`), or coalesced Zarr v3 `.vcd3d.zarr` byte spans (`CoalescedVcd3dBoxReader`), plus dip/structure-tensor layer metrics and radial wrapping-film masking. |
 | [Local sheet follower](join_unroll_opt/README.md) | Follow a single papyrus wrap near a tear in a normal-sampled slab while clamping jumps onto brighter adjacent turns (`wrap_clamped_tracer.py`). |
 
 The neighbor kernels are integrated in [Cut and Rejoin](https://github.com/mh0pe/cut-and-rejoin#optional-native-neighbor-lookup). The Blackwell CUDA readers, packed-volume cutter, and grouped depth scheduling live in [Fast Ink Maps](https://github.com/mh0pe/fast-ink-maps).
@@ -31,6 +33,8 @@ The neighbor kernels are integrated in [Cut and Rejoin](https://github.com/mh0pe
 - [Installation & Quick Start](#installation--quick-start)
   - [Example 1: Native CPU geometry and FP64 layer sampling](#example-1-native-cpu-geometry-and-fp64-layer-sampling)
   - [Example 2: Shared core package and Stage-2 tile screening](#example-2-shared-core-package-and-stage-2-tile-screening)
+- [Docker](#docker)
+- [GPU Simulation with PantheonSim](#gpu-simulation-with-pantheonsim)
 - [Recorded benchmarks](#recorded-benchmarks)
   - [Kernel parity and rejected alternatives](#kernel-parity-and-rejected-alternatives)
   - [Verda FIN-03 shared-CT cache](#verda-fin-03-shared-ct-cache)
@@ -136,7 +140,23 @@ safe halo active: 4 skipped: 5
 vesuvius_core modules: fast_search,fleet,lzma_mt,prefetch,scans,surfaces,tps
 ```
 
-See [`verda_fleet/README.md`](verda_fleet/README.md) for offline `ram_budget.py` CLI usage and [`join_unroll_opt/README.md`](join_unroll_opt/README.md) for `trace_wrap_clamped` examples.
+See [`verda_fleet/README.md`](verda_fleet/README.md) for offline `ram_budget.py` CLI usage and [`join_unroll_opt/README.md`](join_unroll_opt/README.md) for `sample_oriented_slab` + `trace_wrap_clamped` examples.
+
+## Docker
+
+Build and run the self-contained C99 + Python test container (`Dockerfile`) without installing local compilers or `liblzma-dev`:
+
+```bash
+docker build -t vesuvius-accelerators:ci .
+docker run --rm vesuvius-accelerators:ci pytest -q
+```
+
+## GPU Simulation with PantheonSim
+
+In addition to CPU unit tests and Docker verification, GitHub Actions CI (`.github/workflows/ci.yml`) runs a `pantheonsim-gpu` job on [`pantheongpu/pantheonsim`](https://github.com/pantheongpu/pantheonsim) simulating an **NVIDIA B200** GPU on standard Ubuntu 24.04 runners:
+
+- **Unmocked B200 telemetry & admission:** Verifies `nvidia-smi` reports `B200`, runs `python3 verda_fleet/ram_budget.py --live`, and acquires/releases a live `BudgetGuard` reservation against simulated B200 VRAM counters.
+- **CUDA spatial-core parity:** Compiles (`nvcc -cudart shared -arch=compute_80 -I.`) and runs a device kernel including [`native/vesuvius_spatial_core.h`](native/vesuvius_spatial_core.h) (`py_floordiv8`, `make_cell_key`, `lower_bound_i64`, and 27-cell spatial lookup), checking byte-exact GPU vs CPU output parity.
 
 ## Recorded benchmarks
 
@@ -190,7 +210,7 @@ Skipped coordinates are **SCREENED-NEGATIVE** (unknown, never dense-evaluated ne
 
 ## Contributing & Support
 
-Issues and pull requests are welcome for bug fixes, portability improvements, and synthetic regression tests:
+Issues and pull requests are welcome for bug fixes, portability improvements, and synthetic regression tests. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full developer workflow (`>= 95%` coverage gate, Docker build, and PantheonSim GPU checks):
 
 - **Synthetic fixtures only:** Keep all tests and bug reproductions self-contained with synthetic NumPy arrays or temporary byte files.
 - **Protect scroll data and licenses:** Never include unpublished readings, `PHerc. Paris 4` or `PHerc. 1447` coordinates, model checkpoint weights, private credentials/endpoints, or raw `CC BY-NC 4.0` scan slices/images in issues, commits, or pull requests.

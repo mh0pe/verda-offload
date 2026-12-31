@@ -1,0 +1,8 @@
+[run]
+source = vesuvius_core,native,verda_fleet,join_unroll_opt,results
+omit = tests/*
+concurrency = thread
+
+[report]
+show_missing = true
+skip_covered = false

@@ -1,0 +1,15 @@
+.git
+__pycache__
+**/__pycache__
+*.pyc
+**/*.pyc
+.pytest_cache
+.coverage*
+!.coveragerc
+*.so
+**/*.so
+native/*.so
+*.egg-info
+build
+dist
+.venv

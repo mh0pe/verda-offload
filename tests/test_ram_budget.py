@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from unittest import mock
@@ -177,74 +178,81 @@ def test_budget_guard_admission_fallback_reap_and_release(tmp_path: Path) -> Non
     solo_pred = rb.predict_job(job_spec, rb.PROFILES["solo_full"])
     tiny_pred = rb.predict_job(job_spec, rb.PROFILES["tiny"])
 
-    # Use a live peer PID (parent PID if available and != self, else PID 1)
-    # plus a guaranteed dead PID to verify reaping.
+    # Use a live peer PID distinct from os.getpid() (spawning a helper process when
+    # pytest itself is PID 1 inside a container) plus a guaranteed dead PID.
+    peer_proc = None
     live_peer_pid = os.getppid()
     if live_peer_pid <= 0 or live_peer_pid == os.getpid() or not os.path.exists(f"/proc/{live_peer_pid}"):
-        live_peer_pid = 1
+        peer_proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        live_peer_pid = peer_proc.pid
     dead_pid = 9999999
     while os.path.exists(f"/proc/{dead_pid}"):
         dead_pid += 1
 
-    # Peer reserves enough pending VRAM so solo_full does NOT fit, while tiny DOES fit.
-    total_free_vram = 120.0
-    vram_reserve = 16.0
-    target_eff_vram = tiny_pred["pred_vram_gib"] + 2.0
-    assert target_eff_vram < solo_pred["pred_vram_gib"]
-    peer_pending_vram = total_free_vram - vram_reserve - target_eff_vram
+    try:
+        # Peer reserves enough pending VRAM so solo_full does NOT fit, while tiny DOES fit.
+        total_free_vram = 120.0
+        vram_reserve = 16.0
+        target_eff_vram = tiny_pred["pred_vram_gib"] + 2.0
+        assert target_eff_vram < solo_pred["pred_vram_gib"]
+        peer_pending_vram = total_free_vram - vram_reserve - target_eff_vram
 
-    seed_ledger = {
-        str(live_peer_pid): {
-            "job_id": "peer-active",
-            "profile": "solo_full",
-            "pred_vram_gib": peer_pending_vram,
-            "pred_host_gib": 5.0,
-            "ts": 1.0,
-        },
-        str(dead_pid): {
-            "job_id": "peer-dead",
-            "profile": "solo_full",
-            "pred_vram_gib": 999.0,
-            "pred_host_gib": 999.0,
-            "ts": 0.0,
-        },
-    }
-    with open(ledger_path, "w", encoding="utf-8") as f:
-        json.dump(seed_ledger, f)
+        seed_ledger = {
+            str(live_peer_pid): {
+                "job_id": "peer-active",
+                "profile": "solo_full",
+                "pred_vram_gib": peer_pending_vram,
+                "pred_host_gib": 5.0,
+                "ts": 1.0,
+            },
+            str(dead_pid): {
+                "job_id": "peer-dead",
+                "profile": "solo_full",
+                "pred_vram_gib": 999.0,
+                "pred_host_gib": 999.0,
+                "ts": 0.0,
+            },
+        }
+        with open(ledger_path, "w", encoding="utf-8") as f:
+            json.dump(seed_ledger, f)
 
-    fake_live = {
-        "gpu_total_gib": 180.0,
-        "gpu_used_gib": 60.0,
-        "gpu_free_gib": total_free_vram,
-        "host_total_gib": 256.0,
-        "host_avail_gib": 200.0,
-        "compute_apps_gib": {},
-    }
+        fake_live = {
+            "gpu_total_gib": 180.0,
+            "gpu_used_gib": 60.0,
+            "gpu_free_gib": total_free_vram,
+            "host_total_gib": 256.0,
+            "host_avail_gib": 200.0,
+            "compute_apps_gib": {},
+        }
 
-    guard = rb.BudgetGuard("test-job", lock_path=lock_path, ledger_path=ledger_path)
-    with mock.patch.object(rb, "probe_live", return_value=fake_live), mock.patch.object(
-        rb, "_read_proc_rss_gib", return_value=0.0
-    ):
-        prof, pred = guard.acquire(
-            job_spec,
-            vram_reserve_gib=vram_reserve,
-            host_reserve_gib=24.0,
-            timeout_s=5.0,
-        )
+        guard = rb.BudgetGuard("test-job", lock_path=lock_path, ledger_path=ledger_path)
+        with mock.patch.object(rb, "probe_live", return_value=fake_live), mock.patch.object(
+            rb, "_read_proc_rss_gib", return_value=0.0
+        ):
+            prof, pred = guard.acquire(
+                job_spec,
+                vram_reserve_gib=vram_reserve,
+                host_reserve_gib=24.0,
+                timeout_s=5.0,
+            )
 
-    assert prof["name"] == "tiny"
-    assert pred["pred_vram_gib"] <= target_eff_vram
+        assert prof["name"] == "tiny"
+        assert pred["pred_vram_gib"] <= target_eff_vram
 
-    after_acquire = json.loads(Path(ledger_path).read_text(encoding="utf-8"))
-    assert str(dead_pid) not in after_acquire
-    assert str(live_peer_pid) in after_acquire
-    assert str(os.getpid()) in after_acquire
-    assert after_acquire[str(os.getpid())]["job_id"] == "test-job"
+        after_acquire = json.loads(Path(ledger_path).read_text(encoding="utf-8"))
+        assert str(dead_pid) not in after_acquire
+        assert str(live_peer_pid) in after_acquire
+        assert str(os.getpid()) in after_acquire
+        assert after_acquire[str(os.getpid())]["job_id"] == "test-job"
 
-    guard.release()
-    after_release = json.loads(Path(ledger_path).read_text(encoding="utf-8"))
-    assert str(os.getpid()) not in after_release
-    assert str(live_peer_pid) in after_release
+        guard.release()
+        after_release = json.loads(Path(ledger_path).read_text(encoding="utf-8"))
+        assert str(os.getpid()) not in after_release
+        assert str(live_peer_pid) in after_release
+    finally:
+        if peer_proc is not None:
+            peer_proc.terminate()
+            peer_proc.wait(timeout=5)
 
 
 
