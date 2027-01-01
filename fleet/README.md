@@ -10,7 +10,7 @@ Use Python 3.10 or later on Linux. From the repository root, run the following c
 
 ```bash
 # Repeat the reference calculation offline.
-python3 verda_fleet/ram_budget.py
+python3 fleet/ram_budget.py
 ```
 
 Expected output:
@@ -63,7 +63,7 @@ Try your own geometry and a smaller profile:
 
 ```bash
 printf '%s\n' '{"job_kind":"r1_r5","max_h":2048,"max_w":2048,"n_windows":40,"total_grid_pts":5000000,"only":[5,3],"expandable_segments":false}' > job.json
-python3 verda_fleet/ram_budget.py --job job.json --profile tiny --pool-gb 6
+python3 fleet/ram_budget.py --job job.json --profile tiny --pool-gb 6
 ```
 
 Expected output:
@@ -116,7 +116,7 @@ The CLI uses the standard library. It needs neither PyTorch nor a CUDA device fo
 
 ### B200 profiles (`PHercMANB`, 3,075 windows, 4,224 × 4,224, 94.6M grid pts)
 
-Effective B200 VRAM cap is `163.06 GiB` (`179.06 GiB` minus `16 GiB` reserve). Full table in [`../results/ram_profiles.csv`](../results/ram_profiles.csv) and [`../results/ram-profiles.png`](../results/ram-profiles.png).
+Effective B200 VRAM cap is `163.06 GiB` (`179.06 GiB` minus `16 GiB` reserve). These B200 (`179 GiB` VRAM) memory and worker co-scheduling fits apply directly to NVIDIA B300 (`≥ 288 GiB` HBM3e, with extra VRAM headroom), while smaller-VRAM GPUs require re-calibration. Full table in [`../results/ram_profiles.csv`](../results/ram_profiles.csv) and [`../results/ram-profiles.png`](../results/ram-profiles.png).
 
 | Profile | Mode | `exp_seg` | Pool (GB) | `scan_mem` | Pred VRAM (GiB) | Actual VRAM (GiB) | Pred Host (GiB) | Actual Host (GiB) | Max workers |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
@@ -133,7 +133,7 @@ The same `solo_full` calibration job supplied the fit and the check. Before rely
 `BudgetGuard` is an optional advisory reservation mechanism. It checks the profiles in descending order and returns the first one that fits. Pass the returned settings to your runner. The guard never launches a process.
 
 ```python
-from verda_fleet.ram_budget import BudgetGuard
+from fleet.ram_budget import BudgetGuard
 
 job = dict(max_h=2048, max_w=2048, n_windows=40, total_grid_pts=5_000_000)
 guard = BudgetGuard("local-example")

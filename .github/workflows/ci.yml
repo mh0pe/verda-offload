@@ -36,6 +36,22 @@ jobs:
           pip install -r requirements-test.txt Pillow tifffile pytest-cov
           pip install -e .
 
+      - name: Verify Commitizen version scheme and commit messages
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          pip install commitizen setuptools
+          pip install --no-build-isolation --no-deps -e .
+          CZ_VER="$(cz version --project)"
+          echo "Commitizen project version: ${CZ_VER}"
+          test "${CZ_VER}" = "2027.1.a"
+          LATEST_MSG="$(git log -1 --no-merges --pretty=%B)"
+          cz check --message "${LATEST_MSG}"
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            git fetch origin main --depth=50
+            cz check --rev-range origin/main..HEAD --allow-abort
+          fi
+
       - name: Build native C99 libraries
         run: make
 
@@ -74,7 +90,7 @@ jobs:
 
       - name: Smoke-test offline RAM estimator and chart builder
         run: |
-          python verda_fleet/ram_budget.py
+          python fleet/ram_budget.py
           python results/charts.py
           git checkout -- results/*.png
 
@@ -242,9 +258,9 @@ jobs:
 
       - name: Run live unmocked ram_budget.py and BudgetGuard against simulated B200
         run: |
-          python3 verda_fleet/ram_budget.py --live
+          python3 fleet/ram_budget.py --live
           python3 - <<'PY'
-          from verda_fleet.ram_budget import BudgetGuard, probe_live
+          from fleet.ram_budget import BudgetGuard, probe_live
 
           live = probe_live()
           print("Live PantheonSim counters:", live)

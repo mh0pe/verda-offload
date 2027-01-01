@@ -1,4 +1,4 @@
-"""POSIX segment reads and atomic writes from the Verda CT cache."""
+"""POSIX segment reads and atomic writes for shared CT block caches."""
 import collections
 import os
 import socket

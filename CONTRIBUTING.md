@@ -17,7 +17,7 @@ To build without OpenMP, pass `make OPENMP=`.
 
 ## Coverage Requirement (`>= 95%`)
 
-Pull requests are checked in CI with `pytest-cov` against [`.coveragerc`](.coveragerc) across `vesuvius_core`, `native`, `verda_fleet`, `join_unroll_opt`, and `results`, enforcing at least **95%** total statement coverage:
+Pull requests are checked in CI with `pytest-cov` against [`.coveragerc`](.coveragerc) across `vesuvius_core`, `native`, `fleet`, `join_unroll_opt`, and `results`, enforcing at least **95%** total statement coverage:
 
 ```bash
 OMP_NUM_THREADS=2 python -m pytest --cov --cov-config=.coveragerc --cov-report=term-missing --cov-fail-under=95
@@ -39,7 +39,7 @@ docker run --rm vesuvius-accelerators:ci pytest -q
 ## Simulated NVIDIA B200 Verification (PantheonSim)
 
 GitHub Actions CI runs a dedicated `pantheonsim-gpu` job on [`pantheongpu/pantheonsim`](https://github.com/pantheongpu/pantheonsim) (`nvidia/b200`) to exercise:
-1. Unmocked `nvidia-smi` B200 hardware discovery via `python3 verda_fleet/ram_budget.py --live` and `BudgetGuard.acquire(...)` / `release()`.
+1. Unmocked `nvidia-smi` B200 hardware discovery via `python3 fleet/ram_budget.py --live` and `BudgetGuard.acquire(...)` / `release()`.
 2. CUDA compilation and device execution (`nvcc -cudart shared -arch=compute_80 -I.`) of [`native/vesuvius_spatial_core.h`](native/vesuvius_spatial_core.h) cell-key and spatial-lookup primitives on the simulated B200 GPU.
 
 ## Data Hygiene & Licensing Rules

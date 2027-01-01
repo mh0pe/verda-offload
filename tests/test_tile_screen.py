@@ -1,7 +1,7 @@
-"""Unit tests for verda_fleet.tile_screen overlap halos and Direct20 retention."""
+"""Unit tests for fleet.tile_screen overlap halos and Direct20 retention."""
 import numpy as np
 
-from verda_fleet.tile_screen import (
+from fleet.tile_screen import (
     DEFAULT_DEPTHS,
     NEGATIVE_EVIDENCE_NOTE,
     core_input_coverage,

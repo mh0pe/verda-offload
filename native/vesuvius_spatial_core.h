@@ -2,7 +2,7 @@
  * Copyright (c) 2026 mh0pe
  *
  * Shared eight-voxel cell-key and 27-neighbor spatial lookup core.
- * Byte-identical across verda-offload/native/vesuvius_spatial_core.h and
+ * Byte-identical across vesuvius-accelerators/native/vesuvius_spatial_core.h and
  * cut-and-rejoin/vesuvius_spatial_core.h (verified via SHA-256).
  *
  * Uses C99 statement macros for the loop bodies so they expand directly inside

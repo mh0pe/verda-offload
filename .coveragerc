@@ -1,5 +1,5 @@
 [run]
-source = vesuvius_core,native,verda_fleet,join_unroll_opt,results
+source = vesuvius_core,native,fleet,join_unroll_opt,results
 omit = tests/*
 concurrency = thread
 

@@ -1,4 +1,4 @@
-"""Comprehensive offline synthetic unit tests for vesuvius_core, native, verda_fleet, tracer, and charts."""
+"""Comprehensive offline synthetic unit tests for vesuvius_core, native, fleet, tracer, and charts."""
 from __future__ import annotations
 
 import ctypes as ct
@@ -21,7 +21,7 @@ import pytest
 import vesuvius_core
 from vesuvius_core import fast_search, fleet, lzma_mt, scans, surfaces, tps
 from native import kernels, segments
-from verda_fleet import ram_budget, tile_screen
+from fleet import ram_budget, tile_screen
 from join_unroll_opt import wrap_clamped_tracer as wct
 import results.charts as charts
 
@@ -384,7 +384,7 @@ def test_native_segments_fsync_and_error_cleanup(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# verda_fleet: tile_screen.py and ram_budget.py
+# fleet: tile_screen.py and ram_budget.py
 # ---------------------------------------------------------------------------
 
 

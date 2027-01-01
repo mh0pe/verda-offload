@@ -3,6 +3,10 @@
 
 Dependency-light (stdlib + optional numpy). Does NOT import torch or create a CUDA context
 during prediction or admission checks.
+
+Memory and worker co-scheduling fits were calibrated on NVIDIA B200 (179 GiB VRAM) and apply
+directly to NVIDIA B300 (>= 288 GiB HBM3e, with extra VRAM headroom). Smaller-VRAM GPUs
+require re-calibration before relying on these estimates.
 """
 from __future__ import annotations
 

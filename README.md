@@ -16,7 +16,7 @@
 > - **11** — [Physical signs and blank-face controls (ink vs. fibre)](https://github.com/mh0pe/vesuvius-worklog/blob/main/papers/11-physical-signs-and-blank-face-controls-ink-vs-fibre.md) ([PDF](https://github.com/mh0pe/vesuvius-worklog/blob/main/papers/pdf/11-physical-signs-and-blank-face-controls-ink-vs-fibre.pdf) · [TeX](https://github.com/mh0pe/vesuvius-worklog/blob/main/papers/latex/11-physical-signs-and-blank-face-controls-ink-vs-fibre.tex))
 > - **00** — [Reassessment of 1,109 methods set aside](https://github.com/mh0pe/vesuvius-worklog/blob/main/papers/00-reassessment-of-methods-set-aside.md) ([PDF](https://github.com/mh0pe/vesuvius-worklog/blob/main/papers/pdf/00-reassessment-of-methods-set-aside.pdf) · [TeX](https://github.com/mh0pe/vesuvius-worklog/blob/main/papers/latex/00-reassessment-of-methods-set-aside.tex))
 
-Portable CPU kernels, concurrent scan I/O helpers, and fleet memory/tile planners for virtual unwrapping of carbonized Herculaneum papyrus scrolls — extracted into an installable Python + C99 package (`vesuvius_core`, formerly `mh0pe/verda-offload`) that runs and tests offline without a GPU.
+Portable CPU kernels, concurrent scan I/O helpers, and fleet memory/tile planners for virtual unwrapping of carbonized Herculaneum papyrus scrolls — extracted into an installable Python + C99 package (`vesuvius_core`) that runs and tests offline without a GPU.
 
 In the Vesuvius Challenge pipeline, 3D X-ray micro-CT scans are stored as chunked **`OME-Zarr`** arrays (or `vc-delta3d`-packed **`.vcd3d.zarr`** Zarr v3 shards), segmented papyrus sheets are stored as **`tifxyz`** GeoTIFF 3D coordinate meshes, and coarse-to-fine neural ink detectors (**`Reader V3`** and **`Reader V5`**) score ink across multiple offsets along each sheet's surface normal. This repository provides:
 
@@ -38,7 +38,7 @@ In the Vesuvius Challenge pipeline, 3D X-ray micro-CT scans are stored as chunke
 - [Recorded benchmarks](#recorded-benchmarks)
   - [Kernel parity and rejected alternatives](#kernel-parity-and-rejected-alternatives)
   - [Verda FIN-03 shared-CT cache](#verda-fin-03-shared-ct-cache)
-  - [Stage-2 tile screening (`verda_fleet/tile_screen.py`)](#stage-2-tile-screening-verda_fleettile_screenpy)
+  - [Stage-2 tile screening (`fleet/tile_screen.py`)](#stage-2-tile-screening-fleettile_screenpy)
 - [Related Upstream Pull Requests](#related-upstream-pull-requests)
 - [Scope, Limitations & Attribution](#scope-limitations--attribution)
   - [Limitations & When Not to Use](#limitations--when-not-to-use)
@@ -61,7 +61,7 @@ flowchart LR
         VC["vesuvius_core (scans, surfaces, fields, fleet, tps, lzma_mt, fast_search, prefetch)"]
         Slab["Oriented Slab Extraction & Wrap Follower (join_unroll_opt/)"]
         Guard["BudgetGuard (RAM/VRAM flock reservation ledger)"]
-        Screen["Stage-2 Tile Screening (verda_fleet/tile_screen.py)"]
+        Screen["Stage-2 Tile Screening (fleet/tile_screen.py)"]
     end
 
     subgraph Consumers["Portfolio Consumers"]
@@ -91,8 +91,8 @@ flowchart LR
 | [3D field & edge operators](vesuvius_core/fields/README.md) | `vesuvius_core.fields` | Pure-NumPy/SciPy layered-field operators: Goldstein branch-cut phase unwrapping, plane-wave destruction slope estimation, polar and band-aligned 3-D resampling, C3 eigenstructure coherence, orientation-scanned fault likelihood/throw, and fused IEEE-64 sub-voxel parabolic valley-edge refinement. |
 | [Native CPU operations](native/kernels.py) | `native.kernels` (`roots`, `cell_keys`, `nearest_neighbors`, `sample_layers`) | Follow parent links and turn offsets, query 8-voxel spatial-hash neighbors, and sample CT slices along surface normals with the FP64 trilinear kernel (with optional `allow_partial_boundary`). Sets `OMP_WAIT_POLICY=PASSIVE` by default. |
 | [Concurrent segment reads](native/segments.py) | `native.segments` (`SegmentReader`, `atomic_write_bytes`) | Read byte ranges with a bounded POSIX descriptor cache and atomic temp-file writes. In-flight readers keep their descriptors when another thread evicts a file. |
-| [Memory budgeting](verda_fleet/README.md) | `verda_fleet.ram_budget` (`BudgetGuard`) | Estimate GPU VRAM and host RAM without loading PyTorch. On Linux GPU nodes, `BudgetGuard` coordinates co-scheduled workers through an `flock` reservation ledger. |
-| [Stage-2 tile screening](verda_fleet/tile_screen.py) | `verda_fleet.tile_screen` (`plan_tiles`) | Plan coarse-to-fine off-depth `Reader V5` skips with exact quarter-resolution edge-aligned overlap halos and the experimental `direct20` prefix-sum preset. |
+| [Memory budgeting](fleet/README.md) | `fleet.ram_budget` (`BudgetGuard`) | Estimate GPU VRAM and host RAM without loading PyTorch. On Linux GPU nodes, `BudgetGuard` coordinates co-scheduled workers through an `flock` reservation ledger. |
+| [Stage-2 tile screening](fleet/tile_screen.py) | `fleet.tile_screen` (`plan_tiles`) | Plan coarse-to-fine off-depth `Reader V5` skips with exact quarter-resolution edge-aligned overlap halos and the experimental `direct20` prefix-sum preset. |
 | [Oriented slab extractor](join_unroll_opt/slab_extract.py) | `join_unroll_opt.slab_extract` | Extract oriented trilinear `(H, W, D)` slabs from in-memory volumes (`ArrayBoxReader`), `vesuvius_core.scans.Scan` (`ScanBoxReader`), or coalesced Zarr v3 `.vcd3d.zarr` byte spans (`CoalescedVcd3dBoxReader`), plus dip/structure-tensor layer metrics and radial wrapping-film masking. |
 | [Local sheet follower](join_unroll_opt/README.md) | `join_unroll_opt.wrap_clamped_tracer` | Follow a single papyrus wrap near a tear in a normal-sampled slab while clamping jumps onto brighter adjacent turns (`trace_wrap_clamped`). |
 
@@ -171,7 +171,7 @@ Inspect the consolidated `vesuvius_core` namespace and plan off-depth `Reader V5
 ```python
 import numpy as np
 import vesuvius_core
-from verda_fleet.tile_screen import DEFAULT_DEPTHS, plan_tiles
+from fleet.tile_screen import DEFAULT_DEPTHS, plan_tiles
 
 hq, wq = 192, 192  # quarter-resolution maps for a 768 x 768 full-res window
 mask = np.ones((hq, wq), dtype=bool)
@@ -195,7 +195,7 @@ safe halo active: 4 skipped: 5
 vesuvius_core modules: fast_search,fields,fleet,lzma_mt,prefetch,scans,surfaces,tps
 ```
 
-See [`verda_fleet/README.md`](verda_fleet/README.md) for offline `ram_budget.py` CLI usage and [`join_unroll_opt/README.md`](join_unroll_opt/README.md) for `sample_oriented_slab` + `trace_wrap_clamped` examples.
+See [`fleet/README.md`](fleet/README.md) for offline `ram_budget.py` CLI usage and [`join_unroll_opt/README.md`](join_unroll_opt/README.md) for `sample_oriented_slab` + `trace_wrap_clamped` examples.
 
 ### Example 3: 3D field operators and fused valley-edge refinement
 
@@ -245,7 +245,7 @@ docker run --rm vesuvius-accelerators:ci pytest -q
 
 In addition to CPU unit tests and Docker verification, GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs a `pantheonsim-gpu` job on [`pantheongpu/pantheonsim`](https://github.com/pantheongpu/pantheonsim) simulating an **NVIDIA B200** GPU on standard Ubuntu 24.04 runners:
 
-- **Unmocked B200 telemetry & admission:** Verifies `nvidia-smi` reports `B200`, runs `python3 verda_fleet/ram_budget.py --live`, and acquires/releases a live `BudgetGuard` reservation against simulated B200 VRAM counters.
+- **Unmocked B200 telemetry & admission:** Verifies `nvidia-smi` reports `B200`, runs `python3 fleet/ram_budget.py --live`, and acquires/releases a live `BudgetGuard` reservation against simulated B200 VRAM counters.
 - **CUDA spatial-core parity:** Compiles (`nvcc -cudart shared -arch=compute_80 -I.`) and runs a device kernel including [`native/vesuvius_spatial_core.h`](native/vesuvius_spatial_core.h) (`py_floordiv8`, `make_cell_key`, `lower_bound_i64`, and 27-cell spatial lookup), checking byte-exact GPU vs CPU output parity.
 
 ## Recorded benchmarks
@@ -281,7 +281,7 @@ Recorded on Verda FIN-03 NFS4 shared-CT cache (`293.90 MB/s` 4-NIC prefetch writ
 
 ![Wrap-clamped follower and Stage-2 tile screening](results/tracer-and-screen.png)
 
-### Stage-2 tile screening (`verda_fleet/tile_screen.py`)
+### Stage-2 tile screening (`fleet/tile_screen.py`)
 
 Evaluated across 148 public replay sheets (`257,912` tile-depths, `49,406,710` Reader V5 pixels `≥ 0.35`) plus a 289-sheet calibration cohort:
 
@@ -311,8 +311,8 @@ Companion upstream pull requests from this Vesuvius Challenge portfolio:
 
 - **When not to use this for GPU ink inference or high-throughput volume cutting:** Blackwell `tcgen05` GPU readers (`ten/`), packed-volume cutting, and grouped depth scheduling live in [`mh0pe/fast-ink-maps`](https://github.com/mh0pe/fast-ink-maps). Use this repository for CPU geometry/reference sampling, shared scan/surface I/O, offline RAM planning, and Stage-2 skip planning.
 - **When not to use [`native/segments.py`](native/segments.py) on unvalidated network mounts:** The descriptor cache covers POSIX local file descriptors (`os.open` / `os.pread`) with synthetic concurrency tests. Shared NFS4 and S3 cache deployments need separate filesystem and lock validation in the target environment.
-- **When not to use skipped tiles as negative labels or evidence:** Coordinates skipped by [`verda_fleet/tile_screen.py`](verda_fleet/tile_screen.py) are **`SCREENED-NEGATIVE`** (unmeasured off-depth `Reader V5` state), never dense negative evidence, and geometric overlap on calibration scrolls does not guarantee model recall on new scrolls.
-- **When not to use B200 memory fits unmodified on other hardware:** [`verda_fleet/ram_budget.py`](verda_fleet/ram_budget.py) constants were calibrated on NVIDIA B200 `PHercMANB` `solo_full` jobs, and `BudgetGuard` live admission requires Linux `/proc`, `flock`, and a single GPU reported by `nvidia-smi`.
+- **When not to use skipped tiles as negative labels or evidence:** Coordinates skipped by [`fleet/tile_screen.py`](fleet/tile_screen.py) are **`SCREENED-NEGATIVE`** (unmeasured off-depth `Reader V5` state), never dense negative evidence, and geometric overlap on calibration scrolls does not guarantee model recall on new scrolls.
+- **When not to use B200/B300 memory fits unmodified on smaller-VRAM GPUs:** [`fleet/ram_budget.py`](fleet/ram_budget.py) constants were calibrated on NVIDIA B200 (`179 GiB` VRAM) `PHercMANB` `solo_full` jobs and apply directly to NVIDIA B300 (`≥ 288 GiB` HBM3e, with extra VRAM headroom); smaller-VRAM GPUs require re-calibration. `BudgetGuard` live admission requires Linux `/proc`, `flock`, and a single GPU reported by `nvidia-smi`.
 
 ### Prior Work & Data Attribution
 

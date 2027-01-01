@@ -11,9 +11,9 @@ from unittest import mock
 import pytest
 
 OFFLOAD_ROOT = Path(__file__).resolve().parents[1]
-VERDA_FLEET = OFFLOAD_ROOT / "verda_fleet"
-if str(VERDA_FLEET) not in sys.path:
-    sys.path.insert(0, str(VERDA_FLEET))
+FLEET_DIR = OFFLOAD_ROOT / "fleet"
+if str(FLEET_DIR) not in sys.path:
+    sys.path.insert(0, str(FLEET_DIR))
 
 import ram_budget as rb  # noqa: E402
 

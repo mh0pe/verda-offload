@@ -47,12 +47,12 @@ SEG_RE = re.compile(r"^(\d{12})_(\d{12})\.seg$")
 
 DEFAULT_CACHE_DIR = "/mnt/shared_ct"
 DEFAULT_FEED_SO_CANDIDATES = (
-    "/work/verda/libfeed_fast.so",
+    "/work/vesuvius/libfeed_fast.so",
     "/work/kit_opt_stage/feed.so",
     "/tmp/kit_kit15b200_opt/feed.so",
 )
 DEFAULT_VCD_SO_CANDIDATES = (
-    "/work/verda/libvcd.so",
+    "/work/vesuvius/libvcd.so",
     "/work/kit_opt_stage/feed.so",
     "/tmp/kit_kit15b200_opt/feed.so",
 )
