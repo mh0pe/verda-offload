@@ -104,8 +104,7 @@ jobs:
           readme = root / "README.md"
           readme_lines = readme.read_text(encoding="utf-8").splitlines()
           assert readme_lines[0] == "# Vesuvius Accelerators", f"Unexpected line 1: {readme_lines[0]!r}"
-          expected_line3 = "*Part of my [Vesuvius Challenge work log](https://github.com/mh0pe/vesuvius-worklog).*"
-          assert len(readme_lines) >= 3 and readme_lines[2] == expected_line3, (
+          assert len(readme_lines) >= 3 and "https://github.com/mh0pe/vesuvius-worklog" in readme_lines[2], (
               f"Line 3 worklog crosslink mismatch: {readme_lines[2] if len(readme_lines) >= 3 else None!r}"
           )
 
