@@ -18,7 +18,7 @@ test = ["pytest", "pytest-cov", "tifffile", "Pillow"]
 Repository = "https://github.com/mh0pe/vesuvius-accelerators"
 
 [project.entry-points."commitizen.scheme"]
-year_month_letter = "vesuvius_core._cz_scheme:YearMonthLetterScheme"
+year_month_letter_accel = "vesuvius_core._cz_scheme:YearMonthLetterScheme"
 
 [tool.setuptools.packages.find]
 include = ["vesuvius_core*", "fleet*", "native*", "join_unroll_opt*"]
@@ -27,7 +27,7 @@ include = ["vesuvius_core*", "fleet*", "native*", "join_unroll_opt*"]
 name = "cz_conventional_commits"
 version = "2027.1.a"
 version_provider = "pep621"
-version_scheme = "year_month_letter"
+version_scheme = "year_month_letter_accel"
 tag_format = "v$version"
 ignored_tag_formats = ["december-2026-prize", "v0.*"]
 update_changelog_on_bump = true

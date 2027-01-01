@@ -172,5 +172,44 @@ class TestSharedCTFiles(unittest.TestCase):
         assert hasattr(vesuvius_core, "prefetch") and "prefetch" in vesuvius_core.__all__
 
 
+def test_so_default_env_overrides(monkeypatch):
+    import importlib
+
+    try:
+        monkeypatch.setenv("FEED_SO_DEFAULT", "/custom/libfeed.so")
+        monkeypatch.setenv("VCD_SO_DEFAULT", "/custom/libvcd.so")
+        monkeypatch.setenv("TMPDIR", "/custom/tmp")
+        reloaded = importlib.reload(ct)
+        assert reloaded.DEFAULT_FEED_SO_CANDIDATES == (
+            "/custom/libfeed.so",
+            "/work/vesuvius/libfeed_fast.so",
+            "/work/kit_opt_stage/feed.so",
+            "/tmp/kit_kit15b200_opt/feed.so",
+            "/custom/tmp/feed.so",
+        )
+        assert reloaded.DEFAULT_VCD_SO_CANDIDATES == (
+            "/custom/libvcd.so",
+            "/work/vesuvius/libvcd.so",
+            "/work/kit_opt_stage/feed.so",
+            "/tmp/kit_kit15b200_opt/feed.so",
+            "/custom/tmp/libvcd.so",
+        )
+
+        # Deduplication when override matches a fallback entry, empty omitted
+        monkeypatch.setenv("FEED_SO_DEFAULT", "/work/kit_opt_stage/feed.so")
+        monkeypatch.setenv("VCD_SO_DEFAULT", "")
+        monkeypatch.delenv("TMPDIR", raising=False)
+        reloaded = importlib.reload(ct)
+        assert reloaded.DEFAULT_FEED_SO_CANDIDATES[0] == "/work/kit_opt_stage/feed.so"
+        assert reloaded.DEFAULT_FEED_SO_CANDIDATES.count("/work/kit_opt_stage/feed.so") == 1
+        assert reloaded.DEFAULT_FEED_SO_CANDIDATES[-1] == "/tmp/feed.so"
+        assert "" not in reloaded.DEFAULT_VCD_SO_CANDIDATES
+        assert reloaded.DEFAULT_VCD_SO_CANDIDATES[0] == "/work/vesuvius/libvcd.so"
+        assert reloaded.DEFAULT_VCD_SO_CANDIDATES[-1] == "/tmp/libvcd.so"
+    finally:
+        monkeypatch.undo()
+        importlib.reload(ct)
+
+
 if __name__ == "__main__":
     unittest.main()
